@@ -431,8 +431,9 @@ const UnifiedCalendarModal: React.FC<UnifiedCalendarModalProps> = ({ onClose, en
 
     return (
         <div className="fixed inset-0 bg-black/50 z-[200] flex items-center justify-center p-4" onClick={onClose}>
-            <div className="bg-bg-secondary rounded-2xl max-w-2xl w-full max-h-[90vh] overflow-hidden" onClick={(e) => e.stopPropagation()}>
-                <div className="flex justify-between items-center p-6 border-b border-bg-tertiary">
+            {/* 머리·탭·본문을 세로로 쌓고 본문만 스크롤한다 (본문 높이를 어림셈하면 탭 높이만큼 아래가 잘렸다) */}
+            <div className="bg-bg-secondary rounded-2xl max-w-2xl w-full max-h-[90dvh] overflow-hidden flex flex-col" onClick={(e) => e.stopPropagation()}>
+                <div className="shrink-0 flex justify-between items-center p-6 border-b border-bg-tertiary">
                     <h2 className="text-xl font-bold text-text-primary">📅 통합 캘린더</h2>
                     <button onClick={onClose} className="text-text-secondary hover:text-text-primary">
                         <X size={24} />
@@ -440,7 +441,7 @@ const UnifiedCalendarModal: React.FC<UnifiedCalendarModalProps> = ({ onClose, en
                 </div>
 
                 {/* Tab UI */}
-                <div className="flex gap-2 px-6 pt-4">
+                <div className="shrink-0 flex gap-2 px-6 pt-4">
                     <button
                         onClick={() => setActiveTab('records')}
                         className={`flex-1 py-2 px-4 rounded-lg text-sm font-medium transition-colors ${
@@ -473,7 +474,7 @@ const UnifiedCalendarModal: React.FC<UnifiedCalendarModalProps> = ({ onClose, en
                     </button>
                 </div>
 
-                <div className="p-6 overflow-y-auto max-h-[calc(90vh-80px)]">
+                <div className="p-6 overflow-y-auto flex-1 min-h-0">
                     {/* 결산 영수증 (하루·한 주·한 달). 달력 대신 자기 기간 이동을 쓴다 */}
                     {activeTab === 'receipt' && <ReceiptPanel entries={entries} todos={todos} />}
                     {activeTab !== 'receipt' && (<>

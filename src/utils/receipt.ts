@@ -30,6 +30,15 @@ export interface RoutineLine {
     days: (boolean | null)[];
 }
 
+/** 루틴이 아닌 할 일을 투두의 제목(## 업무 등)별로 센 것. 이름은 담지 않는다 */
+export interface OtherGroup {
+    /** 제목 (없으면 '그 밖의 일') */
+    label: string;
+    done: number;
+    total: number;
+    minutes: number;
+}
+
 export interface ReceiptData {
     period: ReceiptPeriod;
     /** 기간 이름 (하루결산·주간결산·월간결산) */
@@ -46,6 +55,8 @@ export interface ReceiptData {
     /** 루틴이 아닌 최상위 할 일 (이름 없이 개수만) */
     otherDone: number;
     otherTotal: number;
+    /** 그 할 일을 제목별로 나눈 것 (처음 나온 순서) */
+    others: OtherGroup[];
     /** 끝낸 일에 적어 둔 걸린 시간 합 (분) */
     focusMinutes: number;
     /** 달성률 (하루는 그날, 주·월은 센 날의 평균). 센 날이 없으면 null */
@@ -100,6 +111,18 @@ const displayName = (text: string): string =>
 
 const minutesOf = (item: TodoItem): number => (item.checked && item.duration ? item.duration : 0);
 
+export const OTHER_LABEL = '그 밖의 일';
+
+/** 줄 번호 → 그 줄이 속한 제목 (## 업무 → '업무'). 제목이 없으면 null */
+const headingsByLine = (content: string): (string | null)[] => {
+    let current: string | null = null;
+    return content.split('\n').map(line => {
+        const h = line.match(/^#{1,6}\s+(.+?)\s*$/);
+        if (h) current = h[1].replace(/\*\*|==/g, '').trim() || null;
+        return current;
+    });
+};
+
 /**
  * 영수증 데이터를 만든다.
  * @param days       기간 안팎의 날짜별 투두 (연속 기록 계산에 지난 날도 쓴다)
@@ -135,13 +158,16 @@ export const buildReceipt = (
 
     let otherDone = 0;
     let otherTotal = 0;
+    const groups = new Map<string, OtherGroup>();
     let focusMinutes = 0;
     const rates: number[] = [];
     let activeDays = 0;
 
     dates.forEach(dateStr => {
-        const items = parseTodos(byDate.get(dateStr) ?? '');
+        const content = byDate.get(dateStr) ?? '';
+        const items = parseTodos(content);
         if (items.length === 0) return;
+        const headings = headingsByLine(content);
         activeDays++;
         rates.push(calculateWeightedSummary(items).percentage);
 
@@ -166,6 +192,12 @@ export const buildReceipt = (
             if (matched.has(t.lineIndex) || (t.isExtra && !t.checked)) continue;   // 끝내지 않은 추가 항목은 계획이 아니다
             otherTotal++;
             if (t.checked) otherDone++;
+            const label = headings[t.lineIndex] ?? OTHER_LABEL;
+            const g = groups.get(label) ?? { label, done: 0, total: 0, minutes: 0 };
+            g.total++;
+            if (t.checked) g.done++;
+            g.minutes += minutesOf(t);
+            groups.set(label, g);
         }
         focusMinutes += items.reduce((s, t) => s + minutesOf(t), 0);
     });
@@ -215,6 +247,7 @@ export const buildReceipt = (
         routineTotal: routines.reduce((s, r) => s + r.total, 0),
         otherDone,
         otherTotal,
+        others: [...groups.values()],
         focusMinutes,
         completion: rates.length > 0 ? Math.round(rates.reduce((a, b) => a + b, 0) / rates.length) : null,
         activeDays,

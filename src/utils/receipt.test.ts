@@ -97,3 +97,37 @@ describe('시간 표시', () => {
         expect(formatMinutes(45)).toBe('45m');
     });
 });
+
+describe('그 밖의 일은 투두 제목별로 (이름은 담지 않는다)', () => {
+    const days = [
+        day('2026-11-27', [
+            '## 💻 업무',
+            '- [x] 고객 상담 보고서 (110m)',
+            '- [ ] 메일 답장',
+            '## 🎯 개인',
+            '- [x] 운동 (35m)',
+            '- [x] 장보기',
+        ]),
+        day('2026-11-26', [
+            '- [x] 제목 없는 일',
+            '## 💻 업무',
+            '- [x] 회의 준비 (30m)',
+        ]),
+    ];
+
+    it('하루: 제목별 개수와 걸린 시간, 루틴은 빼고', () => {
+        const r = buildReceipt('day', new Date(2026, 10, 27), days, template, {}, '2026-11-27');
+        expect(r.others).toEqual([
+            { label: '💻 업무', done: 1, total: 2, minutes: 110 },
+            { label: '🎯 개인', done: 1, total: 1, minutes: 0 },
+        ]);
+        expect(JSON.stringify(r.others)).not.toContain('보고서');
+    });
+
+    it('한 주: 같은 제목끼리 합치고, 제목 없는 일은 "그 밖의 일"', () => {
+        const r = buildReceipt('week', new Date(2026, 10, 27), days, template, {}, '2026-11-27');
+        expect(r.others.map(g => [g.label, g.done, g.total])).toEqual([
+            ['그 밖의 일', 1, 1], ['💻 업무', 2, 3], ['🎯 개인', 1, 1],
+        ]);
+    });
+});
