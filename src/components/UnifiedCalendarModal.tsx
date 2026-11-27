@@ -10,6 +10,7 @@ import { analyzeEmotionsInText, moodMeterQuadrants, getMoodQuadrantKey, getEmoti
 import { getReflections, getMonthlyInsight, saveMonthlyInsight } from '../services/firestore';
 import { analyzeMonth } from '../services/gemini';
 import { useAuth } from './AuthContext';
+import ReceiptPanel from './ReceiptPanel';
 
 // 이번 달 기분 흐름 라인 차트 (일일 긍정−부정 점수)
 const MoodTrendChart: React.FC<{ data: { net: number; total: number }[]; maxNet: number }> = ({ data, maxNet }) => {
@@ -51,7 +52,7 @@ interface UnifiedCalendarModalProps {
     worries: Worry[];
 }
 
-type CalendarTab = 'records' | 'emotions';
+type CalendarTab = 'records' | 'emotions' | 'receipt';
 
 const UnifiedCalendarModal: React.FC<UnifiedCalendarModalProps> = ({ onClose, entries, books: _books, expenses, todos, worryEntries, worries }) => {
     const { user } = useAuth();
@@ -460,9 +461,22 @@ const UnifiedCalendarModal: React.FC<UnifiedCalendarModalProps> = ({ onClose, en
                     >
                         😊 감정
                     </button>
+                    <button
+                        onClick={() => setActiveTab('receipt')}
+                        className={`flex-1 py-2 px-4 rounded-lg text-sm font-medium transition-colors ${
+                            activeTab === 'receipt'
+                                ? 'bg-accent text-white'
+                                : 'bg-bg-tertiary text-text-secondary hover:text-text-primary'
+                        }`}
+                    >
+                        🧾 영수증
+                    </button>
                 </div>
 
                 <div className="p-6 overflow-y-auto max-h-[calc(90vh-80px)]">
+                    {/* 결산 영수증 (하루·한 주·한 달). 달력 대신 자기 기간 이동을 쓴다 */}
+                    {activeTab === 'receipt' && <ReceiptPanel entries={entries} todos={todos} />}
+                    {activeTab !== 'receipt' && (<>
                     {/* 이번 달 기분 흐름 */}
                     {activeTab === 'emotions' && monthEmotionStats.total > 0 && (
                         <div className="mb-5 bg-bg-tertiary rounded-lg p-3">
@@ -954,6 +968,7 @@ const UnifiedCalendarModal: React.FC<UnifiedCalendarModalProps> = ({ onClose, en
                             )}
                         </div>
                     )}
+                    </>)}
                 </div>
             </div>
         </div>

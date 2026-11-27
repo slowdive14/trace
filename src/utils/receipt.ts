@@ -1,0 +1,233 @@
+/**
+ * 결산 영수증 (하루·한 주·한 달).
+ *
+ * 사생활을 드러내지 않고 '원칙대로 꾸준히 산다'는 것만 보여 주는 게 목적이다.
+ * 그래서 매일 루틴(투두 템플릿)의 이름과 이행 여부만 찍고, 그 밖의 할 일은 이름 없이
+ * 개수로만 센다. 기록 내용·지출·감정은 넣지 않는다. 한 줄 문장은 사용자가 직접 쓴다.
+ */
+import { addDays, endOfMonth, endOfWeek, format, startOfMonth, startOfWeek } from 'date-fns';
+import { calculateStreak, calculateWeightedSummary, parseTodos, type TodoItem } from './todoUtils';
+import { taskKey } from './taskEstimate';
+
+export type ReceiptPeriod = 'day' | 'week' | 'month';
+
+export interface ReceiptDay {
+    /** yyyy-MM-dd */
+    date: string;
+    /** 그날 투두 본문 (없으면 빈 문자열) */
+    content: string;
+}
+
+export interface RoutineLine {
+    name: string;
+    /** 지킨 날 수 */
+    done: number;
+    /** 센 날 수 (투두가 있는 날, 오늘까지) */
+    total: number;
+    /** 끝낸 날 적어 둔 걸린 시간 합 (분) */
+    minutes: number;
+    /** 한 주 결산: 월~일 칸마다 지켰는지 (null = 센 날이 아님) */
+    days: (boolean | null)[];
+}
+
+export interface ReceiptData {
+    period: ReceiptPeriod;
+    /** 기간 이름 (하루결산·주간결산·월간결산) */
+    title: string;
+    /** 기간 표시 (2026.11.27 (금) · 11/23–11/29 · 2026년 11월) */
+    rangeLabel: string;
+    /** 영수증 번호 (#2026-D331 · #2026-W48 · #2026-M11) */
+    orderNo: string;
+    /** 바코드 아래 숫자 */
+    stamp: string;
+    routines: RoutineLine[];
+    routineDone: number;
+    routineTotal: number;
+    /** 루틴이 아닌 최상위 할 일 (이름 없이 개수만) */
+    otherDone: number;
+    otherTotal: number;
+    /** 끝낸 일에 적어 둔 걸린 시간 합 (분) */
+    focusMinutes: number;
+    /** 달성률 (하루는 그날, 주·월은 센 날의 평균). 센 날이 없으면 null */
+    completion: number | null;
+    /** 투두를 쓴 날 / 기간에서 오늘까지의 날 */
+    activeDays: number;
+    elapsedDays: number;
+    /** 기상 시각 (하루는 그날, 주·월은 평균). 없으면 null */
+    wake: string | null;
+    /** 기간 마지막 날(또는 오늘)까지의 70%+ 연속 일수 */
+    streak: number;
+}
+
+const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토'];
+
+/** 기간의 첫날·마지막 날 (주는 월요일 시작) */
+export const periodRange = (period: ReceiptPeriod, anchor: Date): { start: Date; end: Date } => {
+    if (period === 'day') return { start: anchor, end: anchor };
+    if (period === 'week') return { start: startOfWeek(anchor, { weekStartsOn: 1 }), end: endOfWeek(anchor, { weekStartsOn: 1 }) };
+    return { start: startOfMonth(anchor), end: endOfMonth(anchor) };
+};
+
+/** ISO 주 번호 (영수증 번호용) */
+const isoWeek = (d: Date): number => {
+    const t = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+    const day = t.getUTCDay() || 7;
+    t.setUTCDate(t.getUTCDate() + 4 - day);
+    const yearStart = new Date(Date.UTC(t.getUTCFullYear(), 0, 1));
+    return Math.ceil(((t.getTime() - yearStart.getTime()) / 86400000 + 1) / 7);
+};
+
+const dayOfYear = (d: Date): number =>
+    Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() - new Date(d.getFullYear(), 0, 1).getTime()) / 86400000) + 1;
+
+/** 템플릿(매일 루틴)의 최상위 항목 이름 */
+export const routineNames = (template: string): string[] => {
+    const seen = new Set<string>();
+    const names: string[] = [];
+    for (const item of parseTodos(template)) {
+        if (item.indent !== 0) continue;
+        const key = taskKey(item.text);
+        if (!key || seen.has(key)) continue;
+        seen.add(key);
+        names.push(displayName(item.text));
+    }
+    return names;
+};
+
+/** 영수증에 찍을 이름: 시간·굵게·강조 표시를 뗀다 */
+const displayName = (text: string): string =>
+    text.replace(/\s*\((\d+h)?\s*(\d+m)?\)\s*$/, '').replace(/\*\*|==/g, '').replace(/\s*#q[1-4]\b/g, '').trim();
+
+const minutesOf = (item: TodoItem): number => (item.checked && item.duration ? item.duration : 0);
+
+/**
+ * 영수증 데이터를 만든다.
+ * @param days       기간 안팎의 날짜별 투두 (연속 기록 계산에 지난 날도 쓴다)
+ * @param template   매일 루틴 템플릿
+ * @param wakeByDate yyyy-MM-dd → 'HH:mm' 기상 시각
+ * @param todayStr   논리적 오늘 (5시 기준). 이후 날짜는 세지 않는다
+ */
+export const buildReceipt = (
+    period: ReceiptPeriod,
+    anchor: Date,
+    days: ReceiptDay[],
+    template: string,
+    wakeByDate: Record<string, string>,
+    todayStr: string,
+    now: Date = new Date(),
+): ReceiptData => {
+    const { start, end } = periodRange(period, anchor);
+    const byDate = new Map(days.map(d => [d.date, d.content]));
+
+    // 기간 안에서 오늘까지의 날짜
+    const dates: string[] = [];
+    for (let d = start; d <= end; d = addDays(d, 1)) {
+        const s = format(d, 'yyyy-MM-dd');
+        if (s > todayStr) break;
+        dates.push(s);
+    }
+
+    const names = routineNames(template);
+    const keys = names.map(taskKey);
+    const routines: RoutineLine[] = names.map(name => ({ name, done: 0, total: 0, minutes: 0, days: [] }));
+    const weekSlots = period === 'week' ? 7 : 0;
+    routines.forEach(r => { r.days = Array(weekSlots).fill(null); });
+
+    let otherDone = 0;
+    let otherTotal = 0;
+    let focusMinutes = 0;
+    const rates: number[] = [];
+    let activeDays = 0;
+
+    dates.forEach(dateStr => {
+        const items = parseTodos(byDate.get(dateStr) ?? '');
+        if (items.length === 0) return;
+        activeDays++;
+        rates.push(calculateWeightedSummary(items).percentage);
+
+        const top = items.filter(i => i.indent === 0);
+        const slot = period === 'week' ? Math.round((new Date(`${dateStr}T12:00:00`).getTime() - new Date(format(start, 'yyyy-MM-dd') + 'T12:00:00').getTime()) / 86400000) : -1;
+        const matched = new Set<number>();
+
+        keys.forEach((key, i) => {
+            const item = top.find(t => !t.deferred && taskKey(t.text) === key);
+            if (!item) return;
+            matched.add(item.lineIndex);
+            const r = routines[i];
+            r.total++;
+            if (item.checked) {
+                r.done++;
+                r.minutes += minutesOf(item);
+            }
+            if (slot >= 0) r.days[slot] = item.checked;
+        });
+
+        for (const t of top) {
+            if (matched.has(t.lineIndex) || (t.isExtra && !t.checked)) continue;   // 끝내지 않은 추가 항목은 계획이 아니다
+            otherTotal++;
+            if (t.checked) otherDone++;
+        }
+        focusMinutes += items.reduce((s, t) => s + minutesOf(t), 0);
+    });
+
+    // 연속 기록: 기간 마지막 날(또는 오늘)까지
+    const until = format(end, 'yyyy-MM-dd') < todayStr ? format(end, 'yyyy-MM-dd') : todayStr;
+    const allRates: Record<string, number> = {};
+    days.forEach(d => {
+        if (d.date > until) return;
+        const items = parseTodos(d.content);
+        if (items.length > 0) allRates[d.date] = calculateWeightedSummary(items).percentage;
+    });
+    const streak = calculateStreak(allRates, until).current;
+
+    // 기상: 하루는 그날, 주·월은 평균
+    const wakes = dates.map(d => wakeByDate[d]).filter((w): w is string => !!w);
+    let wake: string | null = null;
+    if (wakes.length > 0) {
+        const avg = Math.round(wakes.reduce((s, w) => {
+            const [h, m] = w.split(':').map(Number);
+            return s + h * 60 + m;
+        }, 0) / wakes.length);
+        wake = `${String(Math.floor(avg / 60)).padStart(2, '0')}:${String(avg % 60).padStart(2, '0')}`;
+    }
+
+    const y = format(anchor, 'yyyy');
+    const title = period === 'day' ? '하루결산' : period === 'week' ? '주간결산' : '월간결산';
+    const rangeLabel = period === 'day'
+        ? `${format(anchor, 'yyyy.MM.dd')} (${WEEKDAYS[anchor.getDay()]})`
+        : period === 'week'
+            ? `${format(start, 'M/d')}–${format(end, 'M/d')}`
+            : format(anchor, 'yyyy년 M월');
+    const orderNo = period === 'day'
+        ? `#${y}-D${String(dayOfYear(anchor)).padStart(3, '0')}`
+        : period === 'week'
+            ? `#${format(start, 'RRRR')}-W${String(isoWeek(start)).padStart(2, '0')}`
+            : `#${y}-M${format(anchor, 'MM')}`;
+
+    return {
+        period,
+        title,
+        rangeLabel,
+        orderNo,
+        stamp: format(now, 'yyyy MMdd HHmm'),
+        routines,
+        routineDone: routines.reduce((s, r) => s + r.done, 0),
+        routineTotal: routines.reduce((s, r) => s + r.total, 0),
+        otherDone,
+        otherTotal,
+        focusMinutes,
+        completion: rates.length > 0 ? Math.round(rates.reduce((a, b) => a + b, 0) / rates.length) : null,
+        activeDays,
+        elapsedDays: dates.length,
+        wake,
+        streak,
+    };
+};
+
+/** 분 → '4h10m' */
+export const formatMinutes = (m: number): string => {
+    const h = Math.floor(m / 60);
+    const r = Math.round(m % 60);
+    if (h === 0) return `${r}m`;
+    return r === 0 ? `${h}h` : `${h}h${r}m`;
+};
