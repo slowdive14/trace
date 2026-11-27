@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildReceipt, routineNames, formatMinutes, type ReceiptDay } from './receipt';
+import { buildReceipt, routineNames, formatMinutes, formatCount, type ReceiptDay } from './receipt';
 
 const template = [
     '## 매일',
@@ -129,5 +129,30 @@ describe('그 밖의 일은 투두 제목별로 (이름은 담지 않는다)', (
         expect(r.others.map(g => [g.label, g.done, g.total])).toEqual([
             ['그 밖의 일', 1, 1], ['💻 업무', 2, 3], ['🎯 개인', 1, 1],
         ]);
+    });
+});
+
+describe('하위 항목은 끝낸 비율만큼 센다', () => {
+    const days = [
+        day('2026-11-27', [
+            '## 공부',
+            '- [ ] 자료구조 기출 2개년도 (60m)',
+            '  - [x] 1 (30m)',
+            '  - [ ] 2',
+            '- [ ] ifs 한 챕터 (60m)',
+            '- [x] 회기 리뷰 (80m)',
+        ]),
+    ];
+    const r = buildReceipt('day', new Date(2026, 10, 27), days, template, {}, '2026-11-27');
+
+    it('둘 중 하나 했으면 0.5건', () => {
+        expect(r.others).toEqual([{ label: '공부', done: 1.5, total: 3, minutes: 110 }]);
+        expect(r.otherDone).toBe(1.5);
+    });
+
+    it('정수는 그대로, 아니면 소수 한 자리', () => {
+        expect(formatCount(2)).toBe('2');
+        expect(formatCount(1.5)).toBe('1.5');
+        expect(formatCount(1 / 3)).toBe('0.3');
     });
 });

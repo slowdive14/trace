@@ -9,7 +9,7 @@ import { useAuth } from './AuthContext';
 import { getTemplate } from '../services/firestore';
 import { getLogicalDate } from '../utils/dateUtils';
 import { extractSleepRecords } from '../utils/sleepUtils';
-import { buildReceipt, formatMinutes, periodRange, type ReceiptData, type ReceiptPeriod } from '../utils/receipt';
+import { buildReceipt, formatCount, formatMinutes, periodRange, type ReceiptData, type ReceiptPeriod } from '../utils/receipt';
 import { allEmotionTags, findEmotionByTag, getEmotionName } from '../utils/emotionTags';
 import { getQuickEmotions } from '../utils/emotionUsage';
 import EmotionPickerModal from './EmotionPickerModal';
@@ -87,8 +87,8 @@ const receiptText = (r: ReceiptData, o: ReceiptOptions, line: string, moods: str
         if (r.period === 'day') out.push(pad(x.name, x.done ? (o.showTime && x.minutes ? formatMinutes(x.minutes) : 'OK') : '·'));
         else out.push(pad(x.name, `${x.done}/${x.total}`));
     }
-    if (o.showOthers) for (const g of r.others) out.push(pad(g.label, `${g.done}/${g.total}건`));
-    out.push(dash, pad('루틴 이행', `${r.routineDone}/${r.routineTotal}`));
+    if (o.showOthers) for (const g of r.others) out.push(pad(g.label, `${formatCount(g.done)}/${g.total}건`));
+    out.push(dash);
     if (o.showTime && r.focusMinutes > 0) out.push(pad('집중 시간', formatMinutes(r.focusMinutes)));
     if (o.showWake && r.wake) out.push(pad(r.period === 'day' ? '기상' : '평균 기상', r.wake));
     if (o.showDays && r.period !== 'day') out.push(pad('기록한 날', `${r.activeDays}/${r.elapsedDays}`));
@@ -406,11 +406,12 @@ const ReceiptPanel: React.FC<ReceiptPanelProps> = ({ entries, todos }) => {
                                     key={g.label}
                                     soft
                                     left={g.label}
-                                    right={`${g.done}/${g.total}건${options.showTime && g.minutes > 0 ? ` · ${formatMinutes(g.minutes)}` : ''}`}
+                                    right={`${formatCount(g.done)}/${g.total}건${options.showTime && g.minutes > 0 ? ` · ${formatMinutes(g.minutes)}` : ''}`}
                                 />
                             ))}
-                            <Dash />
-                            {routines.length > 0 && <Row left="루틴 이행" right={`${receipt.routineDone} / ${receipt.routineTotal}`} />}
+                            {/* 가운데 묶음이 하나라도 있을 때만 구분선을 긋는다 (다 끄면 선이 두 줄 겹친다) */}
+                            {((options.showTime && receipt.focusMinutes > 0) || (options.showWake && receipt.wake)
+                                || (options.showDays && receipt.period !== 'day') || moods.length > 0) && <Dash />}
                             {options.showTime && receipt.focusMinutes > 0 && <Row left="집중 시간" right={formatMinutes(receipt.focusMinutes)} />}
                             {options.showWake && receipt.wake && <Row left={receipt.period === 'day' ? '기상' : '평균 기상'} right={receipt.wake} />}
                             {options.showDays && receipt.period !== 'day' && <Row left="기록한 날" right={`${receipt.activeDays} / ${receipt.elapsedDays}`} />}

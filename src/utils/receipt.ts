@@ -6,7 +6,7 @@
  * 개수로만 센다. 기록 내용·지출·감정은 넣지 않는다. 한 줄 문장은 사용자가 직접 쓴다.
  */
 import { addDays, endOfMonth, endOfWeek, format, startOfMonth, startOfWeek } from 'date-fns';
-import { calculateStreak, calculateWeightedSummary, parseTodos, type TodoItem } from './todoUtils';
+import { buildTaskTree, calculateStreak, calculateWeightedSummary, parseTodos, type TodoItem } from './todoUtils';
 import { taskKey } from './taskEstimate';
 
 export type ReceiptPeriod = 'day' | 'week' | 'month';
@@ -111,6 +111,23 @@ const displayName = (text: string): string =>
 
 const minutesOf = (item: TodoItem): number => (item.checked && item.duration ? item.duration : 0);
 
+type TaskNode = ReturnType<typeof buildTaskTree>[number];
+
+/** 끝낸 비율. 직접 체크했으면 1, 하위 항목이 있으면 하위를 똑같이 나눠 (달성률 계산과 같은 방식) */
+const doneShare = (node: TaskNode): number => {
+    if (node.item.checked) return 1;
+    if (node.children.length === 0) return 0;
+    return node.children.reduce((s, c) => s + doneShare(c), 0) / node.children.length;
+};
+
+/** 항목과 하위 항목에 적힌 걸린 시간 합 */
+const subtreeMinutes = (node: TaskNode): number =>
+    minutesOf(node.item) + node.children.reduce((s, c) => s + subtreeMinutes(c), 0);
+
+/** 개수 표시: 정수는 그대로, 아니면 소수 한 자리 (1.5, 0.3) */
+export const formatCount = (n: number): string =>
+    Number.isInteger(n) ? String(n) : (Math.round(n * 10) / 10).toString();
+
 export const OTHER_LABEL = '그 밖의 일';
 
 /** 줄 번호 → 그 줄이 속한 제목 (## 업무 → '업무'). 제목이 없으면 null */
@@ -188,15 +205,19 @@ export const buildReceipt = (
             if (slot >= 0) r.days[slot] = item.checked;
         });
 
+        // 하위 항목이 있으면 끝낸 비율만큼 센다 (둘 중 하나 했으면 0.5건)
+        const nodes = new Map(buildTaskTree(items).map(n => [n.item.lineIndex, n]));
         for (const t of top) {
             if (matched.has(t.lineIndex) || (t.isExtra && !t.checked)) continue;   // 끝내지 않은 추가 항목은 계획이 아니다
+            const node = nodes.get(t.lineIndex);
+            const done = node ? doneShare(node) : (t.checked ? 1 : 0);
             otherTotal++;
-            if (t.checked) otherDone++;
+            otherDone += done;
             const label = headings[t.lineIndex] ?? OTHER_LABEL;
             const g = groups.get(label) ?? { label, done: 0, total: 0, minutes: 0 };
             g.total++;
-            if (t.checked) g.done++;
-            g.minutes += minutesOf(t);
+            g.done += done;
+            g.minutes += node ? subtreeMinutes(node) : minutesOf(t);
             groups.set(label, g);
         }
         focusMinutes += items.reduce((s, t) => s + minutesOf(t), 0);
