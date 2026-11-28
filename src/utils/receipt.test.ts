@@ -146,7 +146,9 @@ describe('하위 항목은 끝낸 비율만큼 센다', () => {
     const r = buildReceipt('day', new Date(2026, 10, 27), days, template, {}, '2026-11-27');
 
     it('둘 중 하나 했으면 0.5건', () => {
+        // 자료구조 60분 × 0.5 = 30분 (하위의 30분은 부모 시간 안에 있으니 따로 더하지 않는다) + 회기 리뷰 80분
         expect(r.others).toEqual([{ label: '공부', done: 1.5, total: 3, minutes: 110 }]);
+        expect(r.focusMinutes).toBe(110);
         expect(r.otherDone).toBe(1.5);
     });
 
@@ -154,5 +156,21 @@ describe('하위 항목은 끝낸 비율만큼 센다', () => {
         expect(formatCount(2)).toBe('2');
         expect(formatCount(1.5)).toBe('1.5');
         expect(formatCount(1 / 3)).toBe('0.3');
+    });
+});
+
+describe('시간을 적은 부모는 하위를 끝낸 비율만큼 시간이 든다', () => {
+    it('90분짜리에서 하위 둘 중 하나 했으면 45분', () => {
+        const days = [day('2026-11-27', ['- [ ] 보고서 1 (90m)', '  - [x] 1', '  - [ ] 2', '- [x] 회기리뷰 (75m)'])];
+        const r = buildReceipt('day', new Date(2026, 10, 27), days, template, {}, '2026-11-27');
+        expect(r.others[0].minutes).toBe(120);
+        expect(r.focusMinutes).toBe(120);
+    });
+
+    it('부모에 시간이 없으면 하위에 적은 시간을 더한다', () => {
+        const days = [day('2026-11-27', ['- [ ] 보고서', '  - [x] 1 (20m)', '  - [ ] 2 (30m)'])];
+        const r = buildReceipt('day', new Date(2026, 10, 27), days, template, {}, '2026-11-27');
+        expect(r.others[0].minutes).toBe(20);
+        expect(r.focusMinutes).toBe(20);
     });
 });

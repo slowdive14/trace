@@ -120,9 +120,20 @@ const doneShare = (node: TaskNode): number => {
     return node.children.reduce((s, c) => s + doneShare(c), 0) / node.children.length;
 };
 
-/** 항목과 하위 항목에 적힌 걸린 시간 합 */
-const subtreeMinutes = (node: TaskNode): number =>
-    minutesOf(node.item) + node.children.reduce((s, c) => s + subtreeMinutes(c), 0);
+/**
+ * 이 항목에 들인 시간 (분).
+ * 항목에 시간을 적었으면 그 시간이 기준이다: 끝냈으면 전부, 하위 항목이 있으면 끝낸 비율만큼
+ * (90분짜리에서 하위 둘 중 하나 했으면 45분). 적지 않았으면 하위 항목의 시간을 더한다.
+ * 부모와 하위에 시간이 모두 적혀 있어도 두 번 세지 않는다.
+ */
+const nodeMinutes = (node: TaskNode): number => {
+    const own = node.item.duration;
+    if (own !== undefined) {
+        if (node.item.checked) return own;
+        return node.children.length > 0 ? own * doneShare(node) : 0;
+    }
+    return node.children.reduce((s, c) => s + nodeMinutes(c), 0);
+};
 
 /** 개수 표시: 정수는 그대로, 아니면 소수 한 자리 (1.5, 0.3) */
 export const formatCount = (n: number): string =>
@@ -192,21 +203,20 @@ export const buildReceipt = (
         const slot = period === 'week' ? Math.round((new Date(`${dateStr}T12:00:00`).getTime() - new Date(format(start, 'yyyy-MM-dd') + 'T12:00:00').getTime()) / 86400000) : -1;
         const matched = new Set<number>();
 
+        const nodes = new Map(buildTaskTree(items).map(n => [n.item.lineIndex, n]));
         keys.forEach((key, i) => {
             const item = top.find(t => !t.deferred && taskKey(t.text) === key);
             if (!item) return;
             matched.add(item.lineIndex);
             const r = routines[i];
             r.total++;
-            if (item.checked) {
-                r.done++;
-                r.minutes += minutesOf(item);
-            }
+            if (item.checked) r.done++;
+            const routineNode = nodes.get(item.lineIndex);
+            r.minutes += routineNode ? nodeMinutes(routineNode) : minutesOf(item);
             if (slot >= 0) r.days[slot] = item.checked;
         });
 
         // 하위 항목이 있으면 끝낸 비율만큼 센다 (둘 중 하나 했으면 0.5건)
-        const nodes = new Map(buildTaskTree(items).map(n => [n.item.lineIndex, n]));
         for (const t of top) {
             if (matched.has(t.lineIndex) || (t.isExtra && !t.checked)) continue;   // 끝내지 않은 추가 항목은 계획이 아니다
             const node = nodes.get(t.lineIndex);
@@ -217,10 +227,10 @@ export const buildReceipt = (
             const g = groups.get(label) ?? { label, done: 0, total: 0, minutes: 0 };
             g.total++;
             g.done += done;
-            g.minutes += node ? subtreeMinutes(node) : minutesOf(t);
+            g.minutes += node ? nodeMinutes(node) : minutesOf(t);
             groups.set(label, g);
         }
-        focusMinutes += items.reduce((s, t) => s + minutesOf(t), 0);
+        focusMinutes += [...nodes.values()].reduce((s, n) => s + nodeMinutes(n), 0);
     });
 
     // 연속 기록: 기간 마지막 날(또는 오늘)까지
