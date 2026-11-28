@@ -1,0 +1,154 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { addDays, format, parseISO } from 'date-fns';
+import { useAuth } from './AuthContext';
+import { getNoteStats, type NoteStats } from '../services/firestore';
+import { getLogicalDate } from '../utils/dateUtils';
+import { DEFAULT_PRINCIPLES, principleWeeks, type Principle, type PrincipleSources } from '../utils/principles';
+import type { Todo } from '../types/types';
+
+interface PrinciplesPanelProps {
+    todos: Todo[];
+    /** yyyy-MM-dd → 하루 회고 */
+    reflections: Record<string, string>;
+}
+
+const WEEKS = 4;
+const DAY_LABELS = ['월', '화', '수', '목', '금', '토', '일'];
+
+const howMeasured = (p: Principle, notes: NoteStats | null): string => {
+    if (p.kind === 'reflection') return `일상 탭 '하루 회고'를 ${p.minChars ?? 1}자 이상 쓴 날`;
+    if (p.kind === 'routine') return `투두의 '${p.routine}' 루틴을 체크한 날 (루틴이 있던 날만 잽니다)`;
+    const folder = notes?.folder ? `'${notes.folder}' 폴더` : '옵시디언';
+    return `${folder}에서 메모를 만들거나 고친 날`;
+};
+
+const PrinciplesPanel: React.FC<PrinciplesPanelProps> = ({ todos, reflections }) => {
+    const { user } = useAuth();
+    const [notes, setNotes] = useState<NoteStats | null>(null);
+    const [notesLoaded, setNotesLoaded] = useState(false);
+
+    useEffect(() => {
+        if (!user) return;
+        getNoteStats(user.uid)
+            .then(setNotes)
+            .catch(() => setNotes(null))
+            .finally(() => setNotesLoaded(true));
+    }, [user]);
+
+    const logicalToday = getLogicalDate();
+    const todayStr = format(logicalToday, 'yyyy-MM-dd');
+
+    const src: PrincipleSources = useMemo(() => {
+        const todoMap: Record<string, string> = {};
+        for (const t of todos) {
+            if (/^\d{4}-\d{2}-\d{2}$/.test(t.id)) todoMap[t.id] = t.content ?? '';
+        }
+        return { todos: todoMap, reflections, notes: notes?.days ?? {} };
+    }, [todos, reflections, notes]);
+
+    const rows = useMemo(
+        () => DEFAULT_PRINCIPLES.map(p => ({ p, weeks: principleWeeks(p, logicalToday, WEEKS, src, todayStr) })),
+        // logicalToday는 todayStr이 바뀔 때만 의미가 바뀐다
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [src, todayStr],
+    );
+
+    return (
+        <div className="space-y-4">
+            <p className="text-xs text-text-secondary leading-relaxed break-keep">
+                기록으로 재는 내 원칙입니다. 오늘은 아직 끝나지 않았으니, 지키지 않았어도 빈칸으로 두지 않고 점선으로 표시합니다.
+            </p>
+
+            {rows.map(({ p, weeks }) => {
+                const thisWeek = weeks[weeks.length - 1];
+                return (
+                    <section key={p.id} className="bg-bg-tertiary rounded-xl p-4">
+                        <div className="flex items-start justify-between gap-3 mb-3">
+                            <h3 className="text-sm font-semibold text-text-primary leading-snug break-keep">
+                                <span>{p.title}</span>
+                            </h3>
+                            <WeekScore week={thisWeek} todayStr={todayStr} className="shrink-0 text-sm" />
+                        </div>
+
+                        <div className="grid grid-cols-[3rem_repeat(7,minmax(0,1fr))_3.25rem] gap-1 items-center">
+                            <span />
+                            {DAY_LABELS.map(d => (
+                                <span key={d} className="text-[10px] text-center text-text-secondary">{d}</span>
+                            ))}
+                            <span />
+                            {weeks.map((w, wi) => {
+                                const current = wi === weeks.length - 1;
+                                return (
+                                    <React.Fragment key={w.start}>
+                                        <span className={`text-[10px] tabular-nums ${current ? 'text-text-primary font-medium' : 'text-text-secondary'}`}>
+                                            {format(parseISO(w.start), 'M/d')}
+                                        </span>
+                                        {w.days.map((kept, di) => {
+                                            const date = format(addDays(parseISO(w.start), di), 'yyyy-MM-dd');
+                                            return <DayCell key={di} kept={kept} isToday={date === todayStr} />;
+                                        })}
+                                        <WeekScore week={w} todayStr={todayStr} className="text-[11px] text-right" />
+                                    </React.Fragment>
+                                );
+                            })}
+                        </div>
+
+                        <p className="mt-3 text-[11px] text-text-secondary break-keep">
+                            <span>{howMeasured(p, notes)}</span>
+                        </p>
+                        {p.kind === 'notes' && notesLoaded && (
+                            <p className="mt-1 text-[11px] text-text-secondary">
+                                {notes?.updatedAt
+                                    ? <span>메모 수는 PC 동기화 때 올라옵니다 · 마지막 {format(notes.updatedAt, 'M/d HH:mm')}</span>
+                                    : <span>아직 메모 수가 올라오지 않았습니다. PC에서 옵시디언 동기화가 돌면 채워집니다.</span>}
+                            </p>
+                        )}
+                    </section>
+                );
+            })}
+        </div>
+    );
+};
+
+/** 지킨 날 / 잴 수 있던 날. 오늘을 아직 안 지켰으면 분모에서 뺀다 */
+const WeekScore: React.FC<{ week: { start: string; days: (boolean | null)[]; kept: number; counted: number }; todayStr: string; className?: string }> = ({ week, todayStr, className = '' }) => {
+    const todayIdx = week.days.findIndex((_, i) => format(addDays(parseISO(week.start), i), 'yyyy-MM-dd') === todayStr);
+    const pending = todayIdx >= 0 && week.days[todayIdx] === false ? 1 : 0;
+    const counted = week.counted - pending;
+    if (counted <= 0 && week.kept === 0) {
+        return <span className={`text-text-secondary tabular-nums ${className}`}>–</span>;
+    }
+    return (
+        <span className={`tabular-nums ${className}`}>
+            <span className="font-semibold text-text-primary">{week.kept}</span>
+            <span className="text-text-secondary">/{counted}일</span>
+        </span>
+    );
+};
+
+const DayCell: React.FC<{ kept: boolean | null; isToday: boolean }> = ({ kept, isToday }) => {
+    let cls: string;
+    let label: string;
+    if (kept === true) {
+        cls = 'bg-accent';
+        label = '지킴';
+    } else if (kept === false && isToday) {
+        cls = 'border border-dashed border-accent/70';
+        label = '오늘, 아직';
+    } else if (kept === false) {
+        cls = 'bg-bg-secondary border border-text-secondary/25';
+        label = '못 지킴';
+    } else {
+        cls = '';
+        label = '잴 수 없음';
+    }
+    return (
+        <span className="flex items-center justify-center h-6" title={label} aria-label={label}>
+            {kept === null
+                ? <span className="w-1 h-1 rounded-full bg-text-secondary/40" />
+                : <span className={`w-full h-full rounded-md ${cls}`} />}
+        </span>
+    );
+};
+
+export default PrinciplesPanel;

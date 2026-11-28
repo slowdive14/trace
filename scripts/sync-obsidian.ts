@@ -18,7 +18,7 @@ import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cert, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { getFirestore, Timestamp } from 'firebase-admin/firestore';
+import { getFirestore, Timestamp, type DocumentReference } from 'firebase-admin/firestore';
 import { format, subDays, addDays, startOfDay } from 'date-fns';
 
 import { exportDailyMarkdown } from '../src/utils/exportUtils';
@@ -28,6 +28,7 @@ import {
     DEFAULT_NOTE_PATH, DEFAULT_TEMPLATE_PATH, SECTION_HEADING,
 } from './obsidianNote';
 import { syncToggl } from './sync-toggl';
+import { listNotes, loadState, logicalDateOf, saveState, summarizeNoteStats, updateNoteStats } from './noteStats';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -52,6 +53,8 @@ interface Config {
     togglApiToken?: string;
     togglOrganizationId?: number | string;
     togglWorkspaceId?: number | string;
+    /** 날마다 메모 수를 셀 볼트 안 폴더 (원칙 'CS·통계 메모 하루 한 개'). 기본 '1.4. CS' */
+    noteStatsFolder?: string;
 }
 
 function loadConfig(): Config {
@@ -237,6 +240,27 @@ async function main() {
     if (cfg.togglApiToken) {
         console.log(await syncToggl(userRef, cfg, { dryRun }));
     }
+
+    // 원칙용 메모 수. 노트 이름·내용은 올리지 않고 날짜별 개수만 올린다
+    try {
+        console.log(await syncNoteStats(userRef, cfg, dryRun));
+    } catch (e) {
+        console.error('메모 수를 올리지 못했습니다:', e);
+    }
+}
+
+export async function syncNoteStats(userRef: DocumentReference, cfg: Pick<Config, 'vaultPath' | 'noteStatsFolder'>, dryRun: boolean): Promise<string> {
+    const folder = cfg.noteStatsFolder ?? '1.4. CS';
+    const root = join(cfg.vaultPath, folder);
+    if (!existsSync(root)) return `메모 수: '${folder}' 폴더가 없어 건너뜀`;
+    const statePath = join(HERE, 'note-stats.local.json');
+    const state = updateNoteStats(loadState(statePath), listNotes(root));
+    const today = logicalDateOf(new Date());
+    const days = summarizeNoteStats(state, today);
+    if (dryRun) return `메모 수 (dry-run): 최근 ${Object.keys(days).length}일, 오늘 ${JSON.stringify(days[today] ?? { created: 0, edited: 0 })}`;
+    saveState(statePath, state);
+    await userRef.collection('stats').doc('notes').set({ folder, days, updatedAt: new Date() });
+    return `메모 수: 최근 ${Object.keys(days).length}일 올림 (오늘 만듦 ${days[today]?.created ?? 0} · 고침 ${days[today]?.edited ?? 0})`;
 }
 
 // 직접 실행할 때만 동작 (테스트에서 import할 수 있도록)

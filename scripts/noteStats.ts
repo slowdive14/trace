@@ -1,0 +1,108 @@
+/**
+ * 옵시디언 볼트의 한 폴더(예: '1.4. CS')에서 날마다 메모를 몇 개 만들고 고쳤는지 센다.
+ * 원칙 'CS 및 통계 관련 메모를 하루 한 개 한다'를 재는 데 쓴다.
+ *
+ * 노트 이름·내용은 앱으로 보내지 않고 날짜별 개수만 올린다.
+ * 파일의 '마지막으로 고친 시각'은 최신 한 번만 남으므로, 지난번에 본 시각을 이 PC에
+ * 적어 두고(scripts/note-stats.local.json, 커밋하지 않음) 바뀐 노트만 그날 고친 것으로 쌓는다.
+ */
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+
+/** 하루는 새벽 5시에 바뀐다 (앱과 같은 기준) */
+export const logicalDateOf = (d: Date): string => {
+    const t = new Date(d.getTime() - 5 * 3600e3);
+    const mm = String(t.getMonth() + 1).padStart(2, '0');
+    const dd = String(t.getDate()).padStart(2, '0');
+    return `${t.getFullYear()}-${mm}-${dd}`;
+};
+
+export interface NoteFileInfo {
+    /** 폴더 기준 경로 (해시로만 쓴다) */
+    path: string;
+    created: Date;
+    modified: Date;
+}
+
+/** 이 PC에 남겨 두는 상태: 노트(해시) → 마지막으로 본 고친 시각, 날짜 → 그날 만든·고친 노트(해시) */
+export interface NoteStatsState {
+    seen: Record<string, number>;
+    days: Record<string, { created: string[]; edited: string[] }>;
+}
+
+export const emptyState = (): NoteStatsState => ({ seen: {}, days: {} });
+
+const hashOf = (path: string): string => createHash('sha1').update(path).digest('hex').slice(0, 12);
+
+const addTo = (state: NoteStatsState, date: string, kind: 'created' | 'edited', id: string) => {
+    const day = state.days[date] ?? (state.days[date] = { created: [], edited: [] });
+    if (!day[kind].includes(id)) day[kind].push(id);
+};
+
+/**
+ * 이번에 본 파일들로 상태를 갱신한다.
+ * - 처음 보는 노트: 만든 날에 '만듦', 고친 날이 다르면 그날 '고침'
+ * - 전에 본 노트인데 고친 시각이 바뀌었으면: 그날 '고침'
+ */
+export const updateNoteStats = (state: NoteStatsState, files: NoteFileInfo[]): NoteStatsState => {
+    const next: NoteStatsState = { seen: { ...state.seen }, days: JSON.parse(JSON.stringify(state.days)) };
+    for (const f of files) {
+        const id = hashOf(f.path);
+        const mtime = f.modified.getTime();
+        const prev = next.seen[id];
+        if (prev === undefined) {
+            const createdDay = logicalDateOf(f.created);
+            const editedDay = logicalDateOf(f.modified);
+            addTo(next, createdDay, 'created', id);
+            if (editedDay !== createdDay) addTo(next, editedDay, 'edited', id);
+        } else if (mtime > prev) {
+            addTo(next, logicalDateOf(f.modified), 'edited', id);
+        }
+        next.seen[id] = mtime;
+    }
+    return next;
+};
+
+/** 앱에 올릴 날짜별 개수 (최근 days일) */
+export const summarizeNoteStats = (state: NoteStatsState, today: string, keepDays = 120): Record<string, { created: number; edited: number }> => {
+    const [y, m, d] = today.split('-').map(Number);
+    const from = logicalDateOf(new Date(y, m - 1, d - keepDays, 12));
+    const out: Record<string, { created: number; edited: number }> = {};
+    for (const [date, v] of Object.entries(state.days)) {
+        if (date < from || date > today) continue;
+        out[date] = { created: v.created.length, edited: v.edited.filter(id => !v.created.includes(id)).length };
+    }
+    return out;
+};
+
+/** 폴더 아래 모든 .md 파일 */
+export const listNotes = (root: string): NoteFileInfo[] => {
+    const out: NoteFileInfo[] = [];
+    const walk = (dir: string) => {
+        for (const name of readdirSync(dir, { withFileTypes: true })) {
+            if (name.name.startsWith('.')) continue;
+            const full = join(dir, name.name);
+            if (name.isDirectory()) walk(full);
+            else if (name.name.endsWith('.md')) {
+                const st = statSync(full);
+                // 클라우드 동기화로 만든 시각이 고친 시각보다 늦게 잡히는 경우가 있다
+                const created = st.birthtimeMs > 0 && st.birthtimeMs <= st.mtimeMs ? st.birthtime : st.mtime;
+                out.push({ path: relative(root, full), created, modified: st.mtime });
+            }
+        }
+    };
+    walk(root);
+    return out;
+};
+
+export const loadState = (path: string): NoteStatsState => {
+    if (!existsSync(path)) return emptyState();
+    try {
+        return { ...emptyState(), ...JSON.parse(readFileSync(path, 'utf8')) };
+    } catch {
+        return emptyState();
+    }
+};
+
+export const saveState = (path: string, state: NoteStatsState) => writeFileSync(path, JSON.stringify(state));
