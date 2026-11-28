@@ -852,9 +852,15 @@ export const getReflections = async (userId: string): Promise<DailyReflection[]>
 };
 
 // 옵시디언 메모 수 (PC의 동기화 스크립트가 날짜별 개수만 올린다)
-export interface NoteStats {
-    folder: string;
+export interface NoteStatsGroup {
+    /** 볼트 기준 폴더들 */
+    folders: string[];
     days: Record<string, { created: number; edited: number }>;
+}
+
+export interface NoteStats {
+    /** 원칙의 noteGroup id → 그 묶음의 날짜별 개수 */
+    groups: Record<string, NoteStatsGroup>;
     updatedAt: Date | null;
 }
 
@@ -862,11 +868,12 @@ export const getNoteStats = async (userId: string): Promise<NoteStats | null> =>
     const snap = await getDoc(doc(db, `users/${userId}/stats`, 'notes'));
     if (!snap.exists()) return null;
     const data = snap.data();
-    return {
-        folder: data.folder ?? '',
-        days: data.days ?? {},
-        updatedAt: data.updatedAt?.toDate?.() ?? null,
-    };
+    const groups: Record<string, NoteStatsGroup> = { ...(data.groups ?? {}) };
+    // 묶음이 생기기 전 형식: CS 폴더 하나만 folder·days로 올렸다
+    if (!groups.cs && data.days) {
+        groups.cs = { folders: data.folder ? [data.folder] : [], days: data.days };
+    }
+    return { groups, updatedAt: data.updatedAt?.toDate?.() ?? null };
 };
 
 // AI 월간 회고 functions (문서 ID = YYYY-MM)

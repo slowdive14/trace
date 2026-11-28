@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { DEFAULT_PRINCIPLES, keptOn, principleWeeks, type PrincipleSources } from './principles';
 
-const [reflection, speaking, notes] = DEFAULT_PRINCIPLES;
+const [reflection, speaking, notes, writing] = DEFAULT_PRINCIPLES;
 const today = '2026-11-28';
 
 const src: PrincipleSources = {
@@ -15,8 +15,13 @@ const src: PrincipleSources = {
         '2026-11-24': '가'.repeat(120),
     },
     notes: {
-        '2026-11-23': { created: 1, edited: 0 },
-        '2026-11-25': { created: 0, edited: 2 },
+        cs: {
+            '2026-11-23': { created: 1, edited: 0 },
+            '2026-11-25': { created: 0, edited: 2 },
+        },
+        writing: {
+            '2026-11-24': { created: 1, edited: 0 },
+        },
     },
 };
 
@@ -35,6 +40,12 @@ describe('그날 원칙을 지켰는지', () => {
     it('메모: 그날 만들거나 고친 메모가 있으면', () => {
         expect(keptOn(notes, '2026-11-23', src, today)).toBe(true);
         expect(keptOn(notes, '2026-11-25', src, today)).toBe(true);
+        expect(keptOn(notes, '2026-11-24', src, today)).toBe(false);
+    });
+
+    it('글쓰기는 문헌 메모·의견 묶음만 센다 (CS 메모와 섞이지 않음)', () => {
+        expect(keptOn(writing, '2026-11-24', src, today)).toBe(true);
+        expect(keptOn(writing, '2026-11-23', src, today)).toBe(false);
         expect(keptOn(notes, '2026-11-24', src, today)).toBe(false);
     });
 

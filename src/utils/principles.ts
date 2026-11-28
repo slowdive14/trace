@@ -18,6 +18,10 @@ export interface Principle {
     routine?: string;
     /** reflection: 이 글자 수 이상이면 쓴 날로 본다 */
     minChars?: number;
+    /** notes: 어떤 폴더 묶음의 메모를 세는지 (동기화 스크립트의 noteGroups id) */
+    noteGroup?: string;
+    /** notes: 동기화 값이 아직 없을 때 보여 줄 폴더 이름 */
+    folders?: string[];
     /** 일주일에 며칠 지키는 게 목표인지 (7 = 매일) */
     targetPerWeek: number;
 }
@@ -25,7 +29,8 @@ export interface Principle {
 export const DEFAULT_PRINCIPLES: Principle[] = [
     { id: 'reflection', title: '하루를 글로 돌아본다', kind: 'reflection', minChars: 100, targetPerWeek: 7 },
     { id: 'speaking', title: '영어 스피킹을 하루 1분 이상 한다', kind: 'routine', routine: '영어 스피킹', targetPerWeek: 7 },
-    { id: 'notes', title: 'CS 및 통계 관련 메모를 하루 한 개 한다', kind: 'notes', targetPerWeek: 7 },
+    { id: 'notes', title: 'CS 및 통계 관련 메모를 하루 한 개 한다', kind: 'notes', noteGroup: 'cs', folders: ['1.4. CS'], targetPerWeek: 7 },
+    { id: 'writing', title: '문헌 메모나 의견을 하루 한 편 쓴다', kind: 'notes', noteGroup: 'writing', folders: ['1. 문헌 메모', '2. 의견'], targetPerWeek: 7 },
 ];
 
 export interface PrincipleSources {
@@ -33,8 +38,8 @@ export interface PrincipleSources {
     todos: Record<string, string>;
     /** yyyy-MM-dd → 그날 하루 회고 */
     reflections: Record<string, string>;
-    /** yyyy-MM-dd → 그날 옵시디언 메모 수 */
-    notes: Record<string, { created: number; edited: number }>;
+    /** 폴더 묶음 id → yyyy-MM-dd → 그날 옵시디언 메모 수 */
+    notes: Record<string, Record<string, { created: number; edited: number }>>;
 }
 
 /**
@@ -47,7 +52,7 @@ export const keptOn = (p: Principle, date: string, src: PrincipleSources, todayS
         return (src.reflections[date] ?? '').trim().length >= (p.minChars ?? 1);
     }
     if (p.kind === 'notes') {
-        const n = src.notes[date];
+        const n = src.notes[p.noteGroup ?? 'cs']?.[date];
         return !!n && n.created + n.edited > 0;
     }
     const key = taskKey(p.routine ?? '');

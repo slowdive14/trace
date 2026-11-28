@@ -18,8 +18,9 @@ const DAY_LABELS = ['월', '화', '수', '목', '금', '토', '일'];
 const howMeasured = (p: Principle, notes: NoteStats | null): string => {
     if (p.kind === 'reflection') return `일상 탭 '하루 회고'를 ${p.minChars ?? 1}자 이상 쓴 날`;
     if (p.kind === 'routine') return `투두의 '${p.routine}' 루틴을 체크한 날 (루틴이 있던 날만 잽니다)`;
-    const folder = notes?.folder ? `'${notes.folder}' 폴더` : '옵시디언';
-    return `${folder}에서 메모를 만들거나 고친 날`;
+    const folders = notes?.groups[p.noteGroup ?? 'cs']?.folders ?? p.folders ?? [];
+    const where = folders.length ? folders.map(f => `'${f}'`).join('·') + ' 폴더' : '옵시디언';
+    return `${where}에서 메모를 만들거나 고친 날`;
 };
 
 const PrinciplesPanel: React.FC<PrinciplesPanelProps> = ({ todos, reflections }) => {
@@ -43,7 +44,9 @@ const PrinciplesPanel: React.FC<PrinciplesPanelProps> = ({ todos, reflections })
         for (const t of todos) {
             if (/^\d{4}-\d{2}-\d{2}$/.test(t.id)) todoMap[t.id] = t.content ?? '';
         }
-        return { todos: todoMap, reflections, notes: notes?.days ?? {} };
+        const noteDays: PrincipleSources['notes'] = {};
+        for (const [id, g] of Object.entries(notes?.groups ?? {})) noteDays[id] = g.days;
+        return { todos: todoMap, reflections, notes: noteDays };
     }, [todos, reflections, notes]);
 
     const rows = useMemo(
@@ -98,7 +101,7 @@ const PrinciplesPanel: React.FC<PrinciplesPanelProps> = ({ todos, reflections })
                         </p>
                         {p.kind === 'notes' && notesLoaded && (
                             <p className="mt-1 text-[11px] text-text-secondary">
-                                {notes?.updatedAt
+                                {notes?.updatedAt && notes.groups[p.noteGroup ?? 'cs']
                                     ? <span>메모 수는 PC 동기화 때 올라옵니다 · 마지막 {format(notes.updatedAt, 'M/d HH:mm')}</span>
                                     : <span>아직 메모 수가 올라오지 않았습니다. PC에서 옵시디언 동기화가 돌면 채워집니다.</span>}
                             </p>

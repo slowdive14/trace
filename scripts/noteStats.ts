@@ -76,6 +76,26 @@ export const summarizeNoteStats = (state: NoteStatsState, today: string, keepDay
     return out;
 };
 
+/** 원칙 하나가 재는 폴더 묶음. 앱의 원칙(noteGroup)과 id로 이어진다 */
+export interface NoteGroup {
+    id: string;
+    /** 볼트 기준 폴더들 */
+    folders: string[];
+}
+
+export const DEFAULT_NOTE_GROUPS: NoteGroup[] = [
+    { id: 'cs', folders: ['1.4. CS'] },
+    { id: 'writing', folders: ['1. 문헌 메모', '2. 의견'] },
+];
+
+/** 묶음의 여러 폴더를 한 목록으로 (경로 앞에 폴더 이름을 붙여 해시가 겹치지 않게) */
+export const listGroupNotes = (vaultPath: string, folders: string[]): NoteFileInfo[] =>
+    folders.flatMap(folder => {
+        const root = join(vaultPath, folder);
+        if (!existsSync(root)) return [];
+        return listNotes(root).map(f => ({ ...f, path: `${folder}/${f.path}` }));
+    });
+
 /** 폴더 아래 모든 .md 파일 */
 export const listNotes = (root: string): NoteFileInfo[] => {
     const out: NoteFileInfo[] = [];

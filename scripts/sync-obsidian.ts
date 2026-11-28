@@ -28,7 +28,7 @@ import {
     DEFAULT_NOTE_PATH, DEFAULT_TEMPLATE_PATH, SECTION_HEADING,
 } from './obsidianNote';
 import { syncToggl } from './sync-toggl';
-import { listNotes, loadState, logicalDateOf, saveState, summarizeNoteStats, updateNoteStats } from './noteStats';
+import { DEFAULT_NOTE_GROUPS, listGroupNotes, loadState, logicalDateOf, saveState, summarizeNoteStats, updateNoteStats, type NoteGroup } from './noteStats';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
@@ -53,8 +53,11 @@ interface Config {
     togglApiToken?: string;
     togglOrganizationId?: number | string;
     togglWorkspaceId?: number | string;
-    /** 날마다 메모 수를 셀 볼트 안 폴더 (원칙 'CS·통계 메모 하루 한 개'). 기본 '1.4. CS' */
-    noteStatsFolder?: string;
+    /**
+     * 날마다 메모 수를 셀 폴더 묶음 (앱의 원칙과 id로 이어진다).
+     * 기본: cs = '1.4. CS', writing = '1. 문헌 메모' + '2. 의견'
+     */
+    noteGroups?: NoteGroup[];
 }
 
 function loadConfig(): Config {
@@ -249,18 +252,33 @@ async function main() {
     }
 }
 
-export async function syncNoteStats(userRef: DocumentReference, cfg: Pick<Config, 'vaultPath' | 'noteStatsFolder'>, dryRun: boolean): Promise<string> {
-    const folder = cfg.noteStatsFolder ?? '1.4. CS';
-    const root = join(cfg.vaultPath, folder);
-    if (!existsSync(root)) return `메모 수: '${folder}' 폴더가 없어 건너뜀`;
-    const statePath = join(HERE, 'note-stats.local.json');
-    const state = updateNoteStats(loadState(statePath), listNotes(root));
+export async function syncNoteStats(userRef: DocumentReference, cfg: Pick<Config, 'vaultPath' | 'noteGroups'>, dryRun: boolean): Promise<string> {
     const today = logicalDateOf(new Date());
-    const days = summarizeNoteStats(state, today);
-    if (dryRun) return `메모 수 (dry-run): 최근 ${Object.keys(days).length}일, 오늘 ${JSON.stringify(days[today] ?? { created: 0, edited: 0 })}`;
-    saveState(statePath, state);
-    await userRef.collection('stats').doc('notes').set({ folder, days, updatedAt: new Date() });
-    return `메모 수: 최근 ${Object.keys(days).length}일 올림 (오늘 만듦 ${days[today]?.created ?? 0} · 고침 ${days[today]?.edited ?? 0})`;
+    const groups: Record<string, { folders: string[]; days: ReturnType<typeof summarizeNoteStats> }> = {};
+    const lines: string[] = [];
+    for (const g of cfg.noteGroups ?? DEFAULT_NOTE_GROUPS) {
+        const folders = g.folders.filter(f => existsSync(join(cfg.vaultPath, f)));
+        const missing = g.folders.filter(f => !folders.includes(f));
+        if (missing.length) lines.push(`메모 수[${g.id}]: 폴더가 없어 뺌 ${missing.map(f => `'${f}'`).join(', ')}`);
+        if (!folders.length) continue;
+        // 'cs'는 처음 만든 상태 파일 이름을 그대로 쓴다 (지난번 본 수정 시각을 잃지 않게)
+        const statePath = join(HERE, g.id === 'cs' ? 'note-stats.local.json' : `note-stats-${g.id}.local.json`);
+        const state = updateNoteStats(loadState(statePath), listGroupNotes(cfg.vaultPath, folders));
+        const days = summarizeNoteStats(state, today);
+        groups[g.id] = { folders, days };
+        if (!dryRun) saveState(statePath, state);
+        const t = days[today];
+        lines.push(`메모 수[${g.id}]: 최근 ${Object.keys(days).length}일 (오늘 만듦 ${t?.created ?? 0} · 고침 ${t?.edited ?? 0})`);
+    }
+    if (dryRun) return lines.map(l => `${l} (dry-run)`).join('\n');
+    // folder·days는 예전 앱(캐시된 PWA)이 읽던 자리라 cs 값으로 남겨 둔다
+    const cs = groups.cs;
+    await userRef.collection('stats').doc('notes').set({
+        groups,
+        ...(cs ? { folder: cs.folders.join(', '), days: cs.days } : {}),
+        updatedAt: new Date(),
+    });
+    return lines.join('\n');
 }
 
 // 직접 실행할 때만 동작 (테스트에서 import할 수 있도록)
