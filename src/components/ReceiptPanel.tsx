@@ -6,12 +6,13 @@ import galmuri11 from 'galmuri/dist/Galmuri11.woff2?url';
 import galmuri11Bold from 'galmuri/dist/Galmuri11-Bold.woff2?url';
 import type { Entry, Todo } from '../types/types';
 import { useAuth } from './AuthContext';
-import { getTemplate } from '../services/firestore';
+import { addEntry, deleteEntry, getTemplate } from '../services/firestore';
+import { extractTags } from '../utils/tagUtils';
 import { getLogicalDate } from '../utils/dateUtils';
 import { extractSleepRecords } from '../utils/sleepUtils';
 import { buildReceipt, formatCount, formatMinutes, periodRange, type ReceiptData, type ReceiptPeriod } from '../utils/receipt';
 import { allEmotionTags, findEmotionByTag, getEmotionName } from '../utils/emotionTags';
-import { getQuickEmotions } from '../utils/emotionUsage';
+import { getQuickEmotions, recordEmotionUse } from '../utils/emotionUsage';
 import EmotionPickerModal from './EmotionPickerModal';
 
 /**
@@ -178,9 +179,50 @@ const ReceiptPanel: React.FC<ReceiptPanelProps> = ({ entries, todos }) => {
             else localStorage.removeItem(moodKey);
         } catch { /* 이번 세션만 */ }
     };
-    const toggleMood = (tag: string) => {
-        if (moods.includes(tag)) saveMoods(moods.filter(m => m !== tag));
-        else if (moods.length < MAX_MOODS) saveMoods([...moods, tag]);
+    // 고른 기분은 일상 탭에도 그날의 감정 기록(태그)으로 남긴다. 고르기를 풀면 그 기록도 지운다.
+    // 하루는 그날, 한 주·한 달은 오늘(기간 안이면) 아니면 기간의 마지막 날에 남긴다.
+    const moodDateStr = useMemo(() => {
+        const { end } = periodRange(period, anchor);
+        const endStr = format(end, 'yyyy-MM-dd');
+        if (period === 'day') return format(anchor, 'yyyy-MM-dd');
+        return endStr < todayStr ? endStr : todayStr;
+    }, [period, anchor, todayStr]);
+    const moodEntriesKey = `receiptMoodEntries:${receipt.orderNo}`;
+    /** 영수증에서 만든 감정 기록 (태그 → 기록 id). 이미 있던 기록은 담지 않아 지우지도 않는다 */
+    const readMoodEntries = (): Record<string, string> => {
+        try { return JSON.parse(localStorage.getItem(moodEntriesKey) ?? '{}') as Record<string, string>; } catch { return {}; }
+    };
+    const writeMoodEntries = (map: Record<string, string>) => {
+        try { localStorage.setItem(moodEntriesKey, JSON.stringify(map)); } catch { /* 이번 세션만 */ }
+    };
+
+    const toggleMood = async (tag: string) => {
+        if (moods.includes(tag)) {
+            saveMoods(moods.filter(m => m !== tag));
+            const map = readMoodEntries();
+            const id = map[tag];
+            if (id && user) {
+                delete map[tag];
+                writeMoodEntries(map);
+                deleteEntry(user.uid, id, 'entries').catch(e => console.error('감정 기록을 지우지 못했습니다:', e));
+            }
+            return;
+        }
+        if (moods.length >= MAX_MOODS) return;
+        saveMoods([...moods, tag]);
+        recordEmotionUse(tag);
+        if (!user) return;
+
+        // 그날 같은 감정을 이미 기록해 두었으면 새로 만들지 않는다
+        const already = entries.some(e => e.tags?.includes(tag) && format(getLogicalDate(e.timestamp), 'yyyy-MM-dd') === moodDateStr);
+        if (already) return;
+        try {
+            const when = moodDateStr === todayStr ? new Date() : new Date(`${moodDateStr}T21:00:00`);
+            const id = await addEntry(user.uid, tag, extractTags(tag), 'action', when, 'entries', false);
+            if (id) writeMoodEntries({ ...readMoodEntries(), [tag]: id });
+        } catch (e) {
+            console.error('감정 기록을 남기지 못했습니다:', e);
+        }
     };
 
     // 고르기 쉽게: 이 기간에 남긴 감정 먼저, 그다음 자주 쓰는 감정
@@ -396,6 +438,9 @@ const ReceiptPanel: React.FC<ReceiptPanelProps> = ({ entries, todos }) => {
                     );
                 })}
                 <button className={chip(false)} onClick={() => setPickerOpen(true)}>더 고르기</button>
+                <span className="w-full text-[11px] text-text-tertiary">
+                    고른 기분은 일상 탭 {Number(moodDateStr.slice(5, 7))}/{Number(moodDateStr.slice(8))}에 감정 기록으로도 남아요. 고르기를 풀면 함께 지워요.
+                </span>
             </div>
             <EmotionPickerModal
                 isOpen={pickerOpen}
