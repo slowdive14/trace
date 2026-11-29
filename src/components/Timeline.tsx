@@ -10,9 +10,10 @@ import EntryItem from './EntryItem';
 import DateField from './DateField';
 import { onSnapshot, collection, query, orderBy } from 'firebase/firestore';
 import { db } from '../services/firebase';
-import { Share, Pin, LayoutGrid, List, ChevronDown, ChevronUp, ChevronRight, Copy, X, Calendar, MessageSquare } from 'lucide-react';
+import { Share, Pin, LayoutGrid, List, ChevronDown, ChevronUp, ChevronRight, Copy, X, Calendar } from 'lucide-react';
 import { generateMarkdown, generateMatrixMarkdown, copyToClipboard } from '../utils/exportUtils';
 import { getLogicalDate } from '../utils/dateUtils';
+import ReflectionField from './ReflectionField';
 import { getRepresentativePhotoByDate } from '../utils/photoUtils';
 import { SleepStats } from './SleepStats';
 import { WeeklyProgress } from './WeeklyProgress';
@@ -51,7 +52,6 @@ type DateFilter = 'today' | '7days' | '30days' | 'all' | 'specific';
 
 /** 발췌 기능은 없앴지만 예전 기록이 남아 있다. 이 태그가 붙은 것은 책으로 세지 않는다. */
 const EXCERPT_TAG = '#발췌';
-
 const Timeline: React.FC<TimelineProps> = ({ category = 'action', selectedTag, onTagClick, collectionName = 'entries', subFilter, onSubFilterChange, navigationTarget, onNavigationComplete }) => {
     const [allEntries, setAllEntries] = useState<Entry[]>([]);
     const [displayLimit, setDisplayLimit] = useState(50);
@@ -880,39 +880,18 @@ const Timeline: React.FC<TimelineProps> = ({ category = 'action', selectedTag, o
                                 </div>
                                 {category === 'action' && (
                                     <div className="mb-3">
-                                        {editingReflection === date ? (
-                                            <div className="flex items-center gap-2">
-                                                <MessageSquare size={14} className="text-text-tertiary flex-shrink-0" />
-                                                <input
-                                                    type="text"
-                                                    value={reflectionDraft}
-                                                    onChange={e => setReflectionDraft(e.target.value)}
-                                                    onKeyDown={e => {
-                                                        if (e.key === 'Enter') handleSaveReflection(date);
-                                                        if (e.key === 'Escape') setEditingReflection(null);
-                                                    }}
-                                                    onBlur={() => handleSaveReflection(date)}
-                                                    className="flex-1 bg-transparent text-sm text-text-primary border-b border-accent/30 focus:border-accent outline-none py-1"
-                                                    placeholder="오늘을 한 줄로 남겨보세요"
-                                                    autoFocus
-                                                />
-                                            </div>
-                                        ) : (
-                                            <div
-                                                onClick={() => {
-                                                    setEditingReflection(date);
-                                                    setReflectionDraft(reflections[date] || '');
-                                                }}
-                                                className="flex items-center gap-2 cursor-pointer group"
-                                            >
-                                                <MessageSquare size={14} className="text-text-tertiary flex-shrink-0" />
-                                                {reflections[date] ? (
-                                                    <span className="text-sm text-text-secondary italic">{reflections[date]}</span>
-                                                ) : (
-                                                    <span className="text-sm text-text-tertiary/50 italic group-hover:text-text-tertiary transition-colors">오늘을 한 줄로 남겨보세요</span>
-                                                )}
-                                            </div>
-                                        )}
+                                        <ReflectionField
+                                            text={reflections[date] || ''}
+                                            editing={editingReflection === date}
+                                            draft={reflectionDraft}
+                                            onDraftChange={setReflectionDraft}
+                                            onStartEdit={() => {
+                                                setEditingReflection(date);
+                                                setReflectionDraft(reflections[date] || '');
+                                            }}
+                                            onSave={() => handleSaveReflection(date)}
+                                            onCancel={() => setEditingReflection(null)}
+                                        />
                                     </div>
                                 )}
                                 <div className="space-y-1">

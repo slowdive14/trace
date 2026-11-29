@@ -33,6 +33,12 @@ export const DEFAULT_PRINCIPLES: Principle[] = [
     { id: 'writing', title: '문헌 메모나 의견을 하루 한 편 쓴다', kind: 'notes', noteGroup: 'writing', folders: ['1. 문헌 메모', '2. 의견'], targetPerWeek: 7 },
 ];
 
+/** 회고 글자 수: 앞뒤 공백을 빼고, 이모지 같은 글자도 한 자로 센다 */
+export const countChars = (text: string): number => Array.from(text.trim()).length;
+
+/** 하루 회고를 '쓴 날'로 보는 글자 수 */
+export const REFLECTION_MIN_CHARS = DEFAULT_PRINCIPLES.find(p => p.kind === 'reflection')?.minChars ?? 100;
+
 export interface PrincipleSources {
     /** yyyy-MM-dd → 그날 투두 본문 */
     todos: Record<string, string>;
@@ -49,7 +55,7 @@ export interface PrincipleSources {
 export const keptOn = (p: Principle, date: string, src: PrincipleSources, todayStr: string): boolean | null => {
     if (date > todayStr) return null;
     if (p.kind === 'reflection') {
-        return (src.reflections[date] ?? '').trim().length >= (p.minChars ?? 1);
+        return countChars(src.reflections[date] ?? '') >= (p.minChars ?? 1);
     }
     if (p.kind === 'notes') {
         const n = src.notes[p.noteGroup ?? 'cs']?.[date];

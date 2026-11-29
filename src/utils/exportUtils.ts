@@ -4,6 +4,10 @@ import { EXPENSE_CATEGORY_EMOJI } from '../types/types';
 import { getLogicalDate } from './dateUtils';
 import { stripExtraCheckboxes } from './todoUtils';
 
+/** 하루 회고를 인용 블록으로. 여러 줄이면 줄마다 '>'를 붙여 블록이 끊기지 않게 한다 */
+export const quoteReflection = (reflection: string): string =>
+    reflection.trim().split('\n').map((line, i) => `> ${i === 0 ? '💬 ' : ''}${line}`.trimEnd()).join('\n');
+
 export const generateMarkdown = (entries: Entry[], date: Date, reflection?: string): string => {
     const dateStr = format(date, 'yyyy-MM-dd');
     const dayEntries = entries.filter(entry =>
@@ -32,7 +36,7 @@ export const generateMarkdown = (entries: Entry[], date: Date, reflection?: stri
     }
 
     if (reflection && reflection.trim()) {
-        markdown += `> 💬 ${reflection.trim()}\n\n`;
+        markdown += `${quoteReflection(reflection)}\n\n`;
     }
 
     return markdown;
@@ -230,7 +234,7 @@ export function exportDailyMarkdown(
     }
 
     if (reflection && reflection.trim()) {
-        markdown += `\n> 💬 ${reflection.trim()}\n`;
+        markdown += `\n${quoteReflection(reflection)}\n`;
     }
 
     return markdown.trim();

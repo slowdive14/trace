@@ -1,5 +1,24 @@
 import { describe, it, expect } from 'vitest';
-import { DEFAULT_PRINCIPLES, keptOn, principleWeeks, type PrincipleSources } from './principles';
+import { DEFAULT_PRINCIPLES, countChars, keptOn, principleWeeks, REFLECTION_MIN_CHARS, type PrincipleSources } from './principles';
+import { quoteReflection } from './exportUtils';
+
+describe('회고 글자 수', () => {
+    it('앞뒤 공백은 빼고, 띄어쓰기·줄바꿈은 글자로 센다', () => {
+        expect(countChars('  오늘은 좋았다\n내일도  ')).toBe(11);
+    });
+
+    it('이모지도 한 자', () => {
+        expect(countChars('좋음😊')).toBe(3);
+    });
+
+    it('원칙 기준은 100자', () => {
+        expect(REFLECTION_MIN_CHARS).toBe(100);
+    });
+
+    it('여러 줄 회고는 줄마다 인용 표시를 붙여 내보낸다', () => {
+        expect(quoteReflection('첫 줄\n\n셋째 줄')).toBe('> 💬 첫 줄\n>\n> 셋째 줄');
+    });
+});
 
 const [reflection, speaking, notes, writing] = DEFAULT_PRINCIPLES;
 const today = '2026-11-28';
