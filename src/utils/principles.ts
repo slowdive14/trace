@@ -29,7 +29,7 @@ export interface Principle {
 export const DEFAULT_PRINCIPLES: Principle[] = [
     { id: 'reflection', title: '하루를 글로 돌아본다', kind: 'reflection', minChars: 100, targetPerWeek: 7 },
     { id: 'speaking', title: '영어 스피킹을 하루 1분 이상 한다', kind: 'routine', routine: '영어 스피킹', targetPerWeek: 7 },
-    { id: 'notes', title: 'CS 및 통계 관련 메모를 하루 한 개 한다', kind: 'notes', noteGroup: 'cs', folders: ['1.4. CS'], targetPerWeek: 7 },
+    { id: 'notes', title: 'CS 및 통계 관련 메모를 하루 한 개 한다', kind: 'notes', noteGroup: 'cs', folders: ['1.4. CS/마이크로 학습'], targetPerWeek: 7 },
     { id: 'writing', title: '문헌 메모나 의견을 하루 한 편 쓴다', kind: 'notes', noteGroup: 'writing', folders: ['1. 문헌 메모', '2. 의견'], targetPerWeek: 7 },
 ];
 

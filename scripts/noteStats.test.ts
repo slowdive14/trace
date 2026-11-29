@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { emptyState, logicalDateOf, summarizeNoteStats, updateNoteStats, type NoteFileInfo } from './noteStats';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { emptyState, loadState, logicalDateOf, saveState, summarizeNoteStats, updateNoteStats, type NoteFileInfo } from './noteStats';
 
 const at = (s: string) => new Date(s);
 const file = (path: string, created: string, modified: string): NoteFileInfo => ({ path, created: at(created), modified: at(modified) });
@@ -35,5 +38,24 @@ describe('날짜별 메모 수', () => {
     it('앱에 올리는 값에는 노트 이름이 없다', () => {
         const s = updateNoteStats(emptyState(), [file('비밀 메모.md', '2026-11-27T10:00:00', '2026-11-27T10:00:00')]);
         expect(JSON.stringify(summarizeNoteStats(s, '2026-11-28'))).not.toContain('비밀');
+    });
+});
+
+describe('세는 폴더가 바뀌면', () => {
+    it('같은 노트를 두 번 세지 않도록 처음부터 다시 센다', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'note-stats-'));
+        try {
+            const path = join(dir, 'state.json');
+            const before = updateNoteStats(loadState(path, ['1.4. CS']), [file('1.4. CS/a.md', '2026-11-25T10:00:00', '2026-11-25T10:00:00')]);
+            saveState(path, before);
+
+            expect(Object.keys(loadState(path, ['1.4. CS']).seen)).toHaveLength(1);
+            const after = loadState(path, ['1.4. CS/마이크로 학습']);
+            expect(after.seen).toEqual({});
+            expect(after.days).toEqual({});
+            expect(after.folders).toEqual(['1.4. CS/마이크로 학습']);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
     });
 });

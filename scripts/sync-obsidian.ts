@@ -261,9 +261,8 @@ export async function syncNoteStats(userRef: DocumentReference, cfg: Pick<Config
         const missing = g.folders.filter(f => !folders.includes(f));
         if (missing.length) lines.push(`메모 수[${g.id}]: 폴더가 없어 뺌 ${missing.map(f => `'${f}'`).join(', ')}`);
         if (!folders.length) continue;
-        // 'cs'는 처음 만든 상태 파일 이름을 그대로 쓴다 (지난번 본 수정 시각을 잃지 않게)
-        const statePath = join(HERE, g.id === 'cs' ? 'note-stats.local.json' : `note-stats-${g.id}.local.json`);
-        const state = updateNoteStats(loadState(statePath), listGroupNotes(cfg.vaultPath, folders));
+        const statePath = join(HERE, `note-stats-${g.id}.local.json`);
+        const state = updateNoteStats(loadState(statePath, folders), listGroupNotes(cfg.vaultPath, folders));
         const days = summarizeNoteStats(state, today);
         groups[g.id] = { folders, days };
         if (!dryRun) saveState(statePath, state);

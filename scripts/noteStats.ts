@@ -29,6 +29,8 @@ export interface NoteFileInfo {
 export interface NoteStatsState {
     seen: Record<string, number>;
     days: Record<string, { created: string[]; edited: string[] }>;
+    /** 이 상태를 만든 폴더 구성. 구성이 바뀌면 같은 노트도 다른 노트로 세지므로 처음부터 다시 센다 */
+    folders?: string[];
 }
 
 export const emptyState = (): NoteStatsState => ({ seen: {}, days: {} });
@@ -46,7 +48,7 @@ const addTo = (state: NoteStatsState, date: string, kind: 'created' | 'edited', 
  * - 전에 본 노트인데 고친 시각이 바뀌었으면: 그날 '고침'
  */
 export const updateNoteStats = (state: NoteStatsState, files: NoteFileInfo[]): NoteStatsState => {
-    const next: NoteStatsState = { seen: { ...state.seen }, days: JSON.parse(JSON.stringify(state.days)) };
+    const next: NoteStatsState = { seen: { ...state.seen }, days: JSON.parse(JSON.stringify(state.days)), folders: state.folders };
     for (const f of files) {
         const id = hashOf(f.path);
         const mtime = f.modified.getTime();
@@ -84,7 +86,7 @@ export interface NoteGroup {
 }
 
 export const DEFAULT_NOTE_GROUPS: NoteGroup[] = [
-    { id: 'cs', folders: ['1.4. CS'] },
+    { id: 'cs', folders: ['1.4. CS/마이크로 학습'] },
     { id: 'writing', folders: ['1. 문헌 메모', '2. 의견'] },
 ];
 
@@ -116,13 +118,19 @@ export const listNotes = (root: string): NoteFileInfo[] => {
     return out;
 };
 
-export const loadState = (path: string): NoteStatsState => {
-    if (!existsSync(path)) return emptyState();
+/** 저장된 상태를 읽는다. 폴더 구성이 다르면(또는 처음이면) 빈 상태로 시작한다 */
+export const loadState = (path: string, folders: string[]): NoteStatsState => {
+    const fresh = (): NoteStatsState => ({ ...emptyState(), folders });
+    if (!existsSync(path)) return fresh();
     try {
-        return { ...emptyState(), ...JSON.parse(readFileSync(path, 'utf8')) };
+        const saved: NoteStatsState = { ...emptyState(), ...JSON.parse(readFileSync(path, 'utf8')) };
+        return sameFolders(saved.folders, folders) ? saved : fresh();
     } catch {
-        return emptyState();
+        return fresh();
     }
 };
+
+export const sameFolders = (a: string[] | undefined, b: string[]): boolean =>
+    !!a && a.length === b.length && [...a].sort().join('\n') === [...b].sort().join('\n');
 
 export const saveState = (path: string, state: NoteStatsState) => writeFileSync(path, JSON.stringify(state));
