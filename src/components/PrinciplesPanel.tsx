@@ -15,7 +15,16 @@ interface PrinciplesPanelProps {
 const WEEKS = 4;
 const DAY_LABELS = ['월', '화', '수', '목', '금', '토', '일'];
 
-const howMeasured = (p: Principle, notes: NoteStats | null): string => {
+/** 그 주(월~일)가 걸친 달: '12월' 또는 달이 바뀌는 주는 '11–12월' */
+const weekMonths = (start: string): string => {
+    const first = parseISO(start);
+    const last = addDays(first, 6);
+    return first.getMonth() === last.getMonth()
+        ? `${first.getMonth() + 1}월`
+        : `${first.getMonth() + 1}–${last.getMonth() + 1}월`;
+};
+
+const howMeasured =(p: Principle, notes: NoteStats | null): string => {
     if (p.kind === 'reflection') return `일상 탭 '하루 회고'를 ${p.minChars ?? 1}자 이상 쓴 날`;
     if (p.kind === 'routine') return `투두의 '${p.routine}' 루틴을 체크한 날 (루틴이 있던 날만 잽니다)`;
     const folders = notes?.groups[p.noteGroup ?? 'cs']?.folders ?? p.folders ?? [];
@@ -83,12 +92,15 @@ const PrinciplesPanel: React.FC<PrinciplesPanelProps> = ({ todos, reflections })
                                 const current = wi === weeks.length - 1;
                                 return (
                                     <React.Fragment key={w.start}>
-                                        <span className={`text-[10px] tabular-nums ${current ? 'text-text-primary font-medium' : 'text-text-secondary'}`}>
-                                            {format(parseISO(w.start), 'M/d')}
+                                        {/* 줄 이름을 월요일 날짜로 두면 달이 바뀐 주(11/30~12/6)가 지난달처럼 보여서, 상대 주로 적고 날짜는 칸마다 적는다 */}
+                                        <span className={`text-[10px] leading-tight whitespace-nowrap ${current ? 'text-text-primary font-medium' : 'text-text-secondary'}`}>
+                                            <span className="block">{current ? '이번 주' : `${weeks.length - 1 - wi}주 전`}</span>
+                                            <span className="block text-[9px] text-text-secondary font-normal">{weekMonths(w.start)}</span>
                                         </span>
                                         {w.days.map((kept, di) => {
-                                            const date = format(addDays(parseISO(w.start), di), 'yyyy-MM-dd');
-                                            return <DayCell key={di} kept={kept} isToday={date === todayStr} />;
+                                            const day = addDays(parseISO(w.start), di);
+                                            const date = format(day, 'yyyy-MM-dd');
+                                            return <DayCell key={di} kept={kept} isToday={date === todayStr} label={format(day, 'd')} />;
                                         })}
                                         <WeekScore week={w} todayStr={todayStr} className="text-[11px] text-right" />
                                     </React.Fragment>
@@ -129,7 +141,7 @@ const WeekScore: React.FC<{ week: { start: string; days: (boolean | null)[]; kep
     );
 };
 
-const DayCell: React.FC<{ kept: boolean | null; isToday: boolean }> = ({ kept, isToday }) => {
+const DayCell: React.FC<{ kept: boolean | null; isToday: boolean; label: string }> = ({ kept, isToday, label: dateLabel }) => {
     let cls: string;
     let label: string;
     if (kept === true) {
@@ -146,10 +158,12 @@ const DayCell: React.FC<{ kept: boolean | null; isToday: boolean }> = ({ kept, i
         label = '잴 수 없음';
     }
     return (
-        <span className="flex items-center justify-center h-6" title={label} aria-label={label}>
-            {kept === null
-                ? <span className="w-1 h-1 rounded-full bg-text-secondary/40" />
-                : <span className={`w-full h-full rounded-md ${cls}`} />}
+        <span className="flex items-center justify-center h-6" title={`${dateLabel} ${label}`} aria-label={`${dateLabel} ${label}`}>
+            <span className={`w-full h-full rounded-md flex items-center justify-center text-[10px] tabular-nums leading-none ${cls} ${
+                kept === true ? 'text-white font-medium' : kept === null ? 'text-text-secondary/40' : 'text-text-secondary'
+            } ${isToday ? 'font-semibold' : ''}`}>
+                {dateLabel}
+            </span>
         </span>
     );
 };
