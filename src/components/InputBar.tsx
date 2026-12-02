@@ -28,11 +28,43 @@ const chipBase = 'inline-flex items-center gap-1.5 h-8 rounded-full text-xs font
 const chipFloating = `${chipBase} px-2.5 pointer-events-auto bg-bg-secondary/95 backdrop-blur-sm shadow-sm hover:bg-bg-tertiary`;
 const chipDocked = `${chipBase} px-3 bg-bg-tertiary/50 hover:bg-bg-tertiary`;
 
+interface InputDraft {
+    content: string;
+    date: Date | null;
+}
+
+const loadDraft = (key: string): InputDraft | null => {
+    try {
+        const raw = localStorage.getItem(key);
+        if (!raw) return null;
+        const d = JSON.parse(raw) as { content?: string; date?: string | null };
+        if (!d.content) return null;
+        const date = d.date ? new Date(d.date) : null;
+        return { content: d.content, date: date && !isNaN(date.getTime()) ? date : null };
+    } catch {
+        return null;
+    }
+};
+
+const saveDraft = (key: string, content: string, date: Date | null) => {
+    try {
+        if (!content.trim()) localStorage.removeItem(key);
+        else localStorage.setItem(key, JSON.stringify({ content, date: date && !isNaN(date.getTime()) ? date.toISOString() : null }));
+    } catch { /* 저장소를 못 쓰면 이번 화면에서만 유지 */ }
+};
+
 const InputBar: React.FC<InputBarProps> = ({ activeCategory = 'action', collectionName = 'entries', entries = [], onQuickEmotion }) => {
-    const [content, setContent] = useState('');
+    // 쓰던 글은 기기에 바로바로 남겨 둔다. 다른 탭에 다녀오는 사이 페이지가 새로 고쳐지거나
+    // (앱 업데이트 반영, 브라우저 탭 절전) 입력창이 다시 만들어져도 글과 고른 날짜가 돌아온다.
+    const draftKey = `inputDraft:${collectionName}:${activeCategory}`;
+    const [initialDraft] = useState(() => loadDraft(draftKey));
+    const [content, setContent] = useState(initialDraft?.content ?? '');
     const [isExpanded, setIsExpanded] = useState(false);
     // Use null to represent "Now/Today". This prevents stale timestamps when the app is left open.
-    const [selectedDate, setSelectedDate] = useState<Date | null>(null);
+    const [selectedDate, setSelectedDate] = useState<Date | null>(initialDraft?.date ?? null);
+    useEffect(() => {
+        saveDraft(draftKey, content, selectedDate);
+    }, [draftKey, content, selectedDate]);
     const [showDatePicker, setShowDatePicker] = useState(false);
     const [showEmotionModal, setShowEmotionModal] = useState(false);
 
