@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { format } from 'date-fns';
 import type { SearchResult } from '../types/types';
+import { escapeHtml } from '../utils/escapeHtml';
 
 interface TodoItem {
     checked: boolean;
@@ -42,8 +43,10 @@ const TodoSearchItem: React.FC<TodoSearchItemProps> = ({ todo, highlightQuery })
     };
 
     // Render text with markdown formatting (from TodoTab.tsx)
+    // 투두 글을 HTML로 그리므로 먼저 특수 문자를 이스케이프한다 (글 속 <img onerror> 같은 태그가 실행되지 않게).
+    // 그 뒤에 **굵게**, ==형광== 표시만 우리가 만든 태그로 바꾼다.
     const renderText = (text: string) => {
-        let rendered = text;
+        let rendered = escapeHtml(text);
         rendered = rendered.replace(/\*\*(.+?)\*\*/g, '<strong class="font-bold">$1</strong>');
         rendered = rendered.replace(/==(.+?)==/g, '<mark class="bg-yellow-300 px-1">$1</mark>');
         return rendered;

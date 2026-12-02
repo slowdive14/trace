@@ -42,3 +42,7 @@ dist-ssr
 /scripts/obsidian-sync.config.json
 /scripts/serviceAccountKey.json
 /scripts/*.local.json
+
+# Claude Code 개인 설정 (로컬 전용, 공개 저장소에 올리지 않음)
+/.claude/settings.local.json
+/.claude/launch.json
