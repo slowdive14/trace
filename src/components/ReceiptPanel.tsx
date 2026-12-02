@@ -37,12 +37,14 @@ interface ReceiptOptions {
     showWake: boolean;
     showStreak: boolean;
     showDays: boolean;
+    /** 고른 기분을 영수증에 찍을지 (꺼도 일상 탭 감정 기록은 남는다) */
+    showMood: boolean;
     paper: PaperKey;
     backdrop: string;
 }
 
 const DEFAULT_OPTIONS: ReceiptOptions = {
-    showTime: false, showOthers: true, showWake: true, showStreak: true, showDays: true,
+    showTime: false, showOthers: true, showWake: true, showStreak: true, showDays: true, showMood: true,
     paper: 'faded', backdrop: BACKDROPS[0],
 };
 const OPTIONS_KEY = 'receiptOptions';
@@ -93,7 +95,7 @@ const receiptText = (r: ReceiptData, o: ReceiptOptions, line: string, moods: str
     if (o.showTime && r.focusMinutes > 0) out.push(pad('집중 시간', formatMinutes(r.focusMinutes)));
     if (o.showWake && r.wake) out.push(pad(r.period === 'day' ? '기상' : '평균 기상', r.wake));
     if (o.showDays && r.period !== 'day') out.push(pad('기록한 날', `${r.activeDays}/${r.elapsedDays}`));
-    if (moods.length > 0) out.push(pad('MOOD', moodLabel(moods)));
+    if (o.showMood && moods.length > 0) out.push(pad('MOOD', moodLabel(moods)));
     if (line) out.push(dash, `"${line}"`);
     out.push(dash, pad('TOTAL', r.completion === null ? '—' : `${r.completion}% DONE`));
     if (o.showStreak) out.push(pad('STREAK', streakLabel(r.streak)));
@@ -389,6 +391,7 @@ const ReceiptPanel: React.FC<ReceiptPanelProps> = ({ entries, todos }) => {
                 <button className={chip(options.showOthers)} onClick={() => updateOptions({ showOthers: !options.showOthers })} aria-pressed={options.showOthers}>그 밖의 일(제목별)</button>
                 <button className={chip(options.showWake)} onClick={() => updateOptions({ showWake: !options.showWake })} aria-pressed={options.showWake}>기상</button>
                 <button className={chip(options.showStreak)} onClick={() => updateOptions({ showStreak: !options.showStreak })} aria-pressed={options.showStreak}>연속 기록</button>
+                <button className={chip(options.showMood)} onClick={() => updateOptions({ showMood: !options.showMood })} aria-pressed={options.showMood}>기분</button>
                 {period !== 'day' && (
                     <button className={chip(options.showDays)} onClick={() => updateOptions({ showDays: !options.showDays })} aria-pressed={options.showDays}>기록한 날</button>
                 )}
@@ -440,6 +443,7 @@ const ReceiptPanel: React.FC<ReceiptPanelProps> = ({ entries, todos }) => {
                 <button className={chip(false)} onClick={() => setPickerOpen(true)}>더 고르기</button>
                 <span className="w-full text-[11px] text-text-tertiary">
                     고른 기분은 일상 탭 {Number(moodDateStr.slice(5, 7))}/{Number(moodDateStr.slice(8))}에 감정 기록으로도 남아요. 고르기를 풀면 함께 지워요.
+                    {!options.showMood && ' 지금은 영수증에는 찍지 않아요 (위 \'기분\' 칩).'}
                 </span>
             </div>
             <EmotionPickerModal
@@ -519,11 +523,11 @@ const ReceiptPanel: React.FC<ReceiptPanelProps> = ({ entries, todos }) => {
                             ))}
                             {/* 가운데 묶음이 하나라도 있을 때만 구분선을 긋는다 (다 끄면 선이 두 줄 겹친다) */}
                             {((options.showTime && receipt.focusMinutes > 0) || (options.showWake && receipt.wake)
-                                || (options.showDays && receipt.period !== 'day') || moods.length > 0) && <Dash />}
+                                || (options.showDays && receipt.period !== 'day') || (options.showMood && moods.length > 0)) && <Dash />}
                             {options.showTime && receipt.focusMinutes > 0 && <Row left="집중 시간" right={formatMinutes(receipt.focusMinutes)} />}
                             {options.showWake && receipt.wake && <Row left={receipt.period === 'day' ? '기상' : '평균 기상'} right={receipt.wake} />}
                             {options.showDays && receipt.period !== 'day' && <Row left="기록한 날" right={`${receipt.activeDays} / ${receipt.elapsedDays}`} />}
-                            {moods.length > 0 && <Row left="MOOD" right={moodLabel(moods)} />}
+                            {options.showMood && moods.length > 0 && <Row left="MOOD" right={moodLabel(moods)} />}
                             {trimmedLine && (
                                 <>
                                     <Dash />
