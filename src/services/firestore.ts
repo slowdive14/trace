@@ -15,9 +15,29 @@ import {
     Timestamp,
     setDoc,
     writeBatch,
-    deleteField
+    deleteField,
+    type Query,
+    type QuerySnapshot,
 } from 'firebase/firestore';
 import { db } from './firebase';
+
+/**
+ * 서버에서 읽되, 기기(IndexedDB) 캐시에 결과가 있으면 그것을 먼저 onCached로 알려 준다.
+ * getDocs는 온라인이면 늘 서버 응답을 기다려서, 탭을 열 때마다 왕복 시간만큼 빈 화면이었다.
+ * 서버 응답이 먼저 오면 캐시 결과는 버린다 (최신본을 옛것으로 덮지 않게).
+ */
+const readDocs = async <T>(q: Query, map: (snap: QuerySnapshot) => T, onCached?: (data: T) => void): Promise<T> => {
+    const server = getDocs(q);
+    if (onCached) {
+        let serverDone = false;
+        server.then(() => { serverDone = true; }, () => { serverDone = true; });
+        try {
+            const cached = await getDocsFromCache(q);
+            if (!cached.empty && !serverDone) onCached(map(cached));
+        } catch { /* 캐시에 없거나 아직 확정되지 않은 값이 있으면 서버 결과만 쓴다 */ }
+    }
+    return map(await server);
+};
 import { startOfDay, format as formatDateFns } from 'date-fns';
 import { getDueRules, getEffectivePostDate } from '../utils/expenseUtils';
 import type { TogglRow } from '../utils/taskEstimate';
@@ -115,16 +135,15 @@ export const deleteExpense = async (userId: string, expenseId: string) => {
 // ===== 반복 지출(구독료 등) =====
 const RECURRING_COLLECTION = 'recurringExpenses';
 
-export const getRecurringExpenses = async (userId: string): Promise<RecurringExpense[]> => {
-    const snap = await getDocs(collection(db, `users/${userId}/${RECURRING_COLLECTION}`));
-    return snap.docs
+export const getRecurringExpenses = async (userId: string, onCached?: (rules: RecurringExpense[]) => void): Promise<RecurringExpense[]> => {
+    return readDocs(collection(db, `users/${userId}/${RECURRING_COLLECTION}`), snap => snap.docs
         .map(d => ({
             id: d.id,
             ...d.data(),
             createdAt: d.data().createdAt?.toDate() ?? new Date(),
             updatedAt: d.data().updatedAt?.toDate() ?? new Date(),
         }) as RecurringExpense)
-        .sort((a, b) => a.dayOfMonth - b.dayOfMonth);
+        .sort((a, b) => a.dayOfMonth - b.dayOfMonth), onCached);
 };
 
 export const addRecurringExpense = async (
@@ -386,16 +405,14 @@ export const getTodosFromCache = async (userId: string, startDate: Date, endDate
     }
 };
 
-export const getTodos = async (userId: string, startDate: Date, endDate: Date, collectionName: string = 'todos') => {
+export const getTodos = async (userId: string, startDate: Date, endDate: Date, collectionName: string = 'todos', onCached?: (todos: Todo[]) => void) => {
     try {
         const q = todosRangeQuery(userId, startDate, endDate, collectionName);
-
-        const querySnapshot = await getDocs(q);
-        return querySnapshot.docs.map(doc => ({
+        return await readDocs(q, snap => snap.docs.map(doc => ({
             id: doc.id,
             ...doc.data(),
             date: doc.data().date.toDate(),
-        })) as Todo[];
+        })) as Todo[], onCached);
     } catch (e) {
         console.error("Error getting todos: ", e);
         throw e;
@@ -622,22 +639,22 @@ export const getActiveWorry = async (userId: string): Promise<Worry | null> => {
 };
 
 // Get all active worries
-export const getActiveWorries = async (userId: string): Promise<Worry[]> => {
+export const getActiveWorries = async (userId: string, onCached?: (worries: Worry[]) => void): Promise<Worry[]> => {
     const worryRef = collection(db, 'users', userId, 'worries');
     // Removed orderBy to avoid needing a composite index
     const q = query(worryRef, where('status', '==', 'active'));
-    const snapshot = await getDocs(q);
-
-    const worries = snapshot.docs.map(doc => ({
+    return readDocs(q, snapshot => sortActiveWorries(snapshot.docs.map(doc => ({
         id: doc.id,
         ...doc.data(),
         startDate: doc.data().startDate.toDate(),
         createdAt: doc.data().createdAt.toDate(),
         updatedAt: doc.data().updatedAt.toDate(),
         order: doc.data().order
-    } as Worry));
+    } as Worry))), onCached);
+};
 
-    // Client-side sort: order first (ascending), then createdAt (newest first) as fallback
+// Client-side sort: order first (ascending), then createdAt (newest first) as fallback
+const sortActiveWorries = (worries: Worry[]): Worry[] => {
     return worries.sort((a, b) => {
         if (a.order !== undefined && b.order !== undefined) {
             return a.order - b.order;
@@ -692,27 +709,23 @@ export const deleteWorry = async (userId: string, worryId: string): Promise<void
 };
 
 // Get all closed worries (for history/insights)
-export const getClosedWorries = async (userId: string): Promise<Worry[]> => {
+export const getClosedWorries = async (userId: string, onCached?: (worries: Worry[]) => void): Promise<Worry[]> => {
     const worryRef = collection(db, 'users', userId, 'worries');
     const q = query(
         worryRef,
         where('status', '==', 'closed')
         // orderBy 제거 - 복합 인덱스 불필요하게 클라이언트 측 정렬
     );
-    const snapshot = await getDocs(q);
-    const worries = snapshot.docs.map(doc => ({
+    return readDocs(q, snapshot => snapshot.docs.map(doc => ({
         id: doc.id,
         ...doc.data(),
         startDate: doc.data().startDate.toDate(),
         closedAt: doc.data().closedAt?.toDate(),
         createdAt: doc.data().createdAt.toDate(),
         updatedAt: doc.data().updatedAt.toDate()
-    } as Worry));
-
-    // 클라이언트 측 정렬 (closedAt 내림차순)
-    return worries.sort((a, b) =>
-        (b.closedAt?.getTime() || 0) - (a.closedAt?.getTime() || 0)
-    );
+    } as Worry))
+        // 클라이언트 측 정렬 (closedAt 내림차순)
+        .sort((a, b) => (b.closedAt?.getTime() || 0) - (a.closedAt?.getTime() || 0)), onCached);
 };
 
 // ============ WorryEntry Functions ============
@@ -742,25 +755,23 @@ export const addWorryEntry = async (
 // Get entries for a specific worry
 export const getWorryEntries = async (
     userId: string,
-    worryId: string
+    worryId: string,
+    onCached?: (entries: WorryEntry[]) => void
 ): Promise<WorryEntry[]> => {
     const entryRef = collection(db, 'users', userId, 'worryEntries');
     const q = query(
         entryRef,
         where('worryId', '==', worryId)
     );
-    const snapshot = await getDocs(q);
-    const entries = snapshot.docs.map(doc => ({
+    return readDocs(q, snapshot => snapshot.docs.map(doc => ({
         id: doc.id,
         ...doc.data(),
         timestamp: doc.data().timestamp.toDate(),
         createdAt: doc.data().createdAt.toDate()
-    } as WorryEntry));
-
-    return entries.sort((a, b) => {
+    } as WorryEntry)).sort((a, b) => {
         if (b.week !== a.week) return b.week - a.week;
         return b.timestamp.getTime() - a.timestamp.getTime();
-    });
+    }), onCached);
 };
 
 // Update worry entry
@@ -832,19 +843,18 @@ export const updateBrainDump = async (
     });
 };
 
-export const getBrainDumps = async (userId: string): Promise<BrainDump[]> => {
+export const getBrainDumps = async (userId: string, onCached?: (dumps: BrainDump[]) => void): Promise<BrainDump[]> => {
     const q = query(
         collection(db, `users/${userId}/${BRAIN_DUMPS_COLLECTION}`),
         orderBy("timestamp", "desc")
     );
-    const snapshot = await getDocs(q);
-    return snapshot.docs.map(d => ({
+    return readDocs(q, snapshot => snapshot.docs.map(d => ({
         id: d.id,
         ...d.data(),
         timestamp: d.data().timestamp.toDate(),
         createdAt: d.data().createdAt.toDate(),
         updatedAt: d.data().updatedAt.toDate(),
-    })) as BrainDump[];
+    })) as BrainDump[], onCached);
 };
 
 export const deleteBrainDump = async (userId: string, dumpId: string): Promise<void> => {
@@ -868,18 +878,17 @@ export const saveReflection = async (userId: string, dateStr: string, content: s
     }, { merge: true });
 };
 
-export const getReflections = async (userId: string): Promise<DailyReflection[]> => {
+export const getReflections = async (userId: string, onCached?: (items: DailyReflection[]) => void): Promise<DailyReflection[]> => {
     const q = query(
         collection(db, `users/${userId}/${REFLECTIONS_COLLECTION}`),
         orderBy("date", "desc")
     );
-    const snap = await getDocs(q);
-    return snap.docs.map(d => ({
+    return readDocs(q, snap => snap.docs.map(d => ({
         id: d.id,
         ...d.data(),
         date: d.data().date.toDate(),
         updatedAt: d.data().updatedAt?.toDate() || new Date(),
-    })) as DailyReflection[];
+    })) as DailyReflection[], onCached);
 };
 
 // 옵시디언 메모 수 (PC의 동기화 스크립트가 날짜별 개수만 올린다)

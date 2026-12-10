@@ -131,11 +131,13 @@ const Timeline: React.FC<TimelineProps> = ({ category = 'action', selectedTag, o
     // Load daily reflections
     useEffect(() => {
         if (!user || category !== 'action') return;
-        getReflections(user.uid).then(items => {
+        const apply = (items: { id: string; content: string }[]) => {
             const map: Record<string, string> = {};
             items.forEach(r => { map[r.id] = r.content; });
             setReflections(map);
-        }).catch(console.error);
+        };
+        // 기기 캐시에 있으면 먼저 그리고, 서버 응답으로 맞춘다
+        getReflections(user.uid, apply).then(apply).catch(console.error);
     }, [user, category]);
 
     // Infinite scroll observer - uses callback ref pattern for dynamic elements

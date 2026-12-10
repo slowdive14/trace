@@ -59,7 +59,7 @@ const ExpenseTimeline: React.FC<ExpenseTimelineProps> = ({ onDateSelect, navigat
     const loadRules = useCallback(async () => {
         if (!user) return;
         try {
-            setRecurringRules(await getRecurringExpenses(user.uid));
+            setRecurringRules(await getRecurringExpenses(user.uid, setRecurringRules));
         } catch (e) {
             console.error('Failed to load recurring rules:', e);
         }

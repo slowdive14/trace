@@ -48,7 +48,8 @@ const BrainDumpTab: React.FC = () => {
   const loadDumps = async () => {
     if (!user) return;
     try {
-      const data = await getBrainDumps(user.uid);
+      // 기기 캐시에 있으면 먼저 그리고, 서버 응답으로 맞춘다 (이어 쓰기 안내는 서버 결과로만 띄운다)
+      const data = await getBrainDumps(user.uid, setDumps);
       setDumps(data);
 
       // Check for interrupted writing sessions

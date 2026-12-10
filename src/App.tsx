@@ -85,6 +85,38 @@ const AppContent: React.FC = () => {
     if (showUnifiedCalendar) setCalendarDataEnabled(true);
   }, [showUnifiedCalendar]);
 
+  // 가계부·고민·브레인덤프 탭의 코드를 첫 화면이 뜨고 한가할 때 하나씩 미리 받아 둔다.
+  // 처음 그 탭에 들어갈 때 코드를 받느라 '불러오는 중…'이 뜨던 시간을 없앤다.
+  // (데이터 구독은 미리 붙이지 않는다: 시작 직후 한꺼번에 붙이면 앱이 멈춘 듯했던 문제가 있었다)
+  useEffect(() => {
+    if (!user) return;
+    const loaders = [
+      () => import('./components/ExpenseTimeline'),
+      () => import('./components/ExpenseInput'),
+      () => import('./components/WorryTab'),
+      () => import('./components/BrainDumpTab'),
+    ];
+    const w = window as typeof window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    let stopped = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let idleId: number | undefined;
+    const next = (i: number) => {
+      if (stopped || i >= loaders.length) return;
+      const run = () => { loaders[i]().catch(() => { /* 실제로 들어갈 때 다시 받는다 */ }).finally(() => next(i + 1)); };
+      if (w.requestIdleCallback) idleId = w.requestIdleCallback(run, { timeout: 5000 });
+      else timer = setTimeout(run, 500);
+    };
+    timer = setTimeout(() => next(0), 3000);
+    return () => {
+      stopped = true;
+      if (timer) clearTimeout(timer);
+      if (idleId !== undefined) w.cancelIdleCallback?.(idleId);
+    };
+  }, [user]);
+
 
   // Subscribe to entries
   useEffect(() => {

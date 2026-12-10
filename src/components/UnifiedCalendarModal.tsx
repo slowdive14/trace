@@ -77,11 +77,13 @@ const UnifiedCalendarModal: React.FC<UnifiedCalendarModalProps> = ({ onClose, en
 
     useEffect(() => {
         if (!user) return;
-        getReflections(user.uid).then(items => {
+        const apply = (items: { id: string; content: string }[]) => {
             const map: Record<string, string> = {};
             items.forEach(r => { map[r.id] = r.content; });
             setReflections(map);
-        });
+        };
+        // 기기 캐시에 있으면 먼저 그리고, 서버 응답으로 맞춘다
+        getReflections(user.uid, apply).then(apply).catch(console.error);
     }, [user]);
 
     // 월 변경 시 저장된 회고 불러오기

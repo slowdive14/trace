@@ -67,7 +67,8 @@ const WorryTab: React.FC = () => {
     const loadEntries = async (worryId: string) => {
         if (!user) return;
         try {
-            const fetchedEntries = await getWorryEntries(user.uid, worryId);
+            // 기기 캐시에 있으면 먼저 그리고, 서버 응답으로 맞춘다
+            const fetchedEntries = await getWorryEntries(user.uid, worryId, setEntries);
             setEntries(fetchedEntries);
         } catch (error) {
             console.error("Failed to load entries:", error);
@@ -77,7 +78,7 @@ const WorryTab: React.FC = () => {
     const loadActiveWorries = async () => {
         if (!user) return;
         try {
-            const worries = await getActiveWorries(user.uid);
+            const worries = await getActiveWorries(user.uid, cached => { setActiveWorries(cached); setLoading(false); });
             setActiveWorries(worries);
         } catch (error) {
             console.error("Failed to load active worries:", error);
@@ -89,7 +90,7 @@ const WorryTab: React.FC = () => {
     const loadClosedWorries = async () => {
         if (!user) return;
         try {
-            const worries = await getClosedWorries(user.uid);
+            const worries = await getClosedWorries(user.uid, setClosedWorries);
             setClosedWorries(worries);
         } catch (error) {
             console.error("Failed to load closed worries:", error);

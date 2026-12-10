@@ -51,7 +51,8 @@ export const WeeklyProgress: React.FC<WeeklyProgressProps> = ({ collectionName =
 
     useEffect(() => {
         if (!user) return;
-        getTodos(user.uid, weekStart, weekEnd, collectionName)
+        // 기기 캐시에 있으면 먼저 그리고, 서버 응답으로 맞춘다
+        getTodos(user.uid, weekStart, weekEnd, collectionName, setTodos)
             .then(setTodos)
             .catch(console.error);
     }, [user, weekStart, weekEnd, collectionName, reloadKey]);
