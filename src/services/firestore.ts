@@ -3,6 +3,8 @@ import {
     doc,
     getDocs,
     getDoc,
+    getDocFromCache,
+    getDocsFromCache,
     addDoc,
     updateDoc,
     deleteDoc,
@@ -350,14 +352,43 @@ export const getTodo = async (userId: string, date: Date, collectionName: string
     }
 };
 
+const todosRangeQuery = (userId: string, startDate: Date, endDate: Date, collectionName: string) => query(
+    collection(db, `users/${userId}/${collectionName}`),
+    where("date", ">=", Timestamp.fromDate(startDate)),
+    where("date", "<=", Timestamp.fromDate(endDate)),
+    orderBy("date", "desc")
+);
+
+/**
+ * 기기(IndexedDB) 캐시에 있는 그날 투두. 서버를 기다리지 않고 바로 그리기 위해 쓴다.
+ * 캐시에 없으면 undefined, 캐시에 '없는 문서'로 남아 있으면 null.
+ * (getDoc은 온라인이면 늘 서버 응답을 기다려서, 탭을 열 때마다 왕복 시간만큼 빈 화면이었다)
+ */
+export const getTodoFromCache = async (userId: string, date: Date, collectionName: string = 'todos'): Promise<Todo | null | undefined> => {
+    try {
+        const snap = await getDocFromCache(doc(db, `users/${userId}/${collectionName}`, formatDateFns(date, 'yyyy-MM-dd')));
+        if (!snap.exists()) return null;
+        const data = snap.data();
+        return { id: snap.id, ...data, date: data.date?.toDate?.() ?? date, updatedAt: data.updatedAt?.toDate?.() ?? new Date() } as Todo;
+    } catch {
+        return undefined;
+    }
+};
+
+/** 기간 투두를 기기 캐시에서만 (없거나 못 읽으면 null) */
+export const getTodosFromCache = async (userId: string, startDate: Date, endDate: Date, collectionName: string = 'todos'): Promise<Todo[] | null> => {
+    try {
+        const snap = await getDocsFromCache(todosRangeQuery(userId, startDate, endDate, collectionName));
+        if (snap.empty) return null;
+        return snap.docs.map(d => ({ id: d.id, ...d.data(), date: d.data().date.toDate() })) as Todo[];
+    } catch {
+        return null;
+    }
+};
+
 export const getTodos = async (userId: string, startDate: Date, endDate: Date, collectionName: string = 'todos') => {
     try {
-        const q = query(
-            collection(db, `users/${userId}/${collectionName}`),
-            where("date", ">=", Timestamp.fromDate(startDate)),
-            where("date", "<=", Timestamp.fromDate(endDate)),
-            orderBy("date", "desc")
-        );
+        const q = todosRangeQuery(userId, startDate, endDate, collectionName);
 
         const querySnapshot = await getDocs(q);
         return querySnapshot.docs.map(doc => ({

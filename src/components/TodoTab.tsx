@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useAuth } from './AuthContext';
 import {
-    saveTodo, getTodo, getTodos, getAllTodos, saveTemplate, getTemplate, addEntry, deleteEntry,
+    saveTodo, getTodo, getTodoFromCache, getTodos, getTodosFromCache, getAllTodos, saveTemplate, getTemplate, addEntry, deleteEntry,
     getBacklog, saveBacklog, getRecurringTodos, getTogglSummary, saveTodoBedtime,
     getMissRecords, saveMissRecord,
 } from '../services/firestore';
@@ -622,12 +622,13 @@ const TodoTab: React.FC<TodoTabProps> = ({
     const [showRepeatModal, setShowRepeatModal] = useState(false);
     // 대기 목록·반복 일정을 다 읽기 전에 내용을 불러오면, 그것들이 도착한 뒤 한 번 더
     // 불러오면서 그 사이 입력한 것을 덮어쓴다. 준비가 끝난 뒤에 불러온다.
-    const [repeatsReady, setRepeatsReady] = useState(false);
-    const [backlogReady, setBacklogReady] = useState(false);
     const repeatsRef = useRef<RecurringTodo[]>([]);
     repeatsRef.current = repeats;
     const backlogRef = useRef<BacklogItem[]>([]);
     backlogRef.current = backlog;
+    // 위 둘을 서버에서 읽는 중인 약속 (그날 투두와 함께 기다린다)
+    const backlogLoadRef = useRef<Promise<BacklogItem[]> | null>(null);
+    const repeatsLoadRef = useRef<Promise<RecurringTodo[]> | null>(null);
     /** 자동으로 들어온 항목을 알린다 (목록이 갑자기 늘어난 이유가 보이게) */
     const [autoAdded, setAutoAdded] = useState<string | null>(null);
     const [historyEditKey, setHistoryEditKey] = useState<{ dateStr: string; lineIndex: number } | null>(null);
@@ -730,15 +731,62 @@ const TodoTab: React.FC<TodoTabProps> = ({
         };
     }, [flushPendingSave]);
 
+    // 대기 목록과 반복 일정 규칙 (투두 탭에서 한 번만 읽는다)
+    // 그날 투두를 읽는 쪽이 이 결과를 기다리지 않고 같이 출발할 수 있게 약속(promise)을 들고 있는다.
+    useEffect(() => {
+        if (!user) return;
+        let cancelled = false;
+        backlogLoadRef.current = getBacklog(user.uid, collectionName)
+            .then(text => {
+                const items = parseBacklog(text);
+                if (!cancelled) { backlogRef.current = items; setBacklog(items); }
+                return items;
+            })
+            .catch(e => { console.error('대기 목록을 불러오지 못했습니다:', e); return backlogRef.current; });
+        repeatsLoadRef.current = getRecurringTodos(user.uid)
+            .then(rules => {
+                if (!cancelled) { repeatsRef.current = rules; setRepeats(rules); }
+                return rules;
+            })
+            // 실패해도 내용은 불러와야 한다 (반복 일정만 못 들어갈 뿐)
+            .catch(e => { console.error('반복 일정을 불러오지 못했습니다:', e); return repeatsRef.current; });
+        return () => { cancelled = true; };
+    }, [user, collectionName]);
+
     // Load content based on view mode
     useEffect(() => {
+        let cancelled = false;
         const loadContent = async () => {
-            if (!user || !repeatsReady || !backlogReady) return;
+            if (!user) return;
 
             try {
                 if (viewMode === 'edit' || viewMode === 'matrix') {
-                    // Load selected date's todo
-                    const todo = await getTodo(user.uid, selectedDate, collectionName);
+                    // 1) 기기 캐시에 있는 그날 투두를 바로 그린다 (서버를 기다리지 않음).
+                    //    여기서는 보여 주기만 하고 루틴 채우기·저장은 서버 응답을 받은 뒤에 한다.
+                    const cached = await getTodoFromCache(user.uid, selectedDate, collectionName);
+                    if (cancelled) return;
+                    let shownFromCache: string | null = null;
+                    if (cached) {
+                        shownFromCache = cached.content ?? '';
+                        contentRef.current = shownFromCache;
+                        setContent(shownFromCache);
+                        setLastSaved(cached.updatedAt || null);
+                        setPlannedBedtime(cached.plannedBedtime ?? null);
+                    }
+
+                    // 2) 서버 요청은 한꺼번에 보낸다 (예전에는 대기 목록·반복 일정 → 그날 투두 → 템플릿 순서로 기다렸다)
+                    const needTemplate = isToday && cached?.templateFilled !== true;
+                    const [todo, , , prefetchedTemplate] = await Promise.all([
+                        getTodo(user.uid, selectedDate, collectionName),
+                        backlogLoadRef.current,
+                        repeatsLoadRef.current,
+                        needTemplate ? getTemplate(user.uid, collectionName) : Promise.resolve(null),
+                    ]);
+                    if (cancelled) return;
+
+                    // 캐시본을 보여 준 사이에 사용자가 고쳤으면, 그 내용이 곧 저장되므로 덮어쓰지 않는다
+                    // (루틴 채우기는 다음에 열 때 한다: templateFilled가 그대로 남는다)
+                    if (shownFromCache !== null && contentRef.current !== shownFromCache) return;
 
                     let loaded = todo?.content ?? '';
                     if (todo) setLastSaved(todo.updatedAt || new Date());
@@ -753,7 +801,8 @@ const TodoTab: React.FC<TodoTabProps> = ({
                     // 문서가 먼저 생기는 바람에 그날이 와도 습관이 통째로 빠졌다.
                     let templateFilled = todo?.templateFilled ?? false;
                     if (isToday && !templateFilled) {
-                        const template = (await getTemplate(user.uid, collectionName)) || '';
+                        const template = (needTemplate ? prefetchedTemplate : await getTemplate(user.uid, collectionName)) || '';
+                        if (cancelled) return;
                         const templateTexts = new Set(parseTodos(template).map(t => t.text));
                         // 이 표시가 없던 예전 문서는 이미 템플릿이 들어와 있다.
                         // 겹치는 항목이 있으면 채운 것으로 보고 건너뛴다 —
@@ -793,6 +842,7 @@ const TodoTab: React.FC<TodoTabProps> = ({
                         notes.push(`대기 목록 ${moved.length}개`);
                     }
 
+                    contentRef.current = loaded;
                     setContent(loaded);
 
                     // 넣었다는 사실을 날짜 문서에 남긴다. 지워도 다시 들어오지 않게 한다.
@@ -813,14 +863,16 @@ const TodoTab: React.FC<TodoTabProps> = ({
                 } else if (viewMode === 'template') {
                     // Load template
                     const template = await getTemplate(user.uid, collectionName);
-                    setContent(template || '');
+                    if (!cancelled) setContent(template || '');
                 }
             } catch (error) {
                 console.error("Failed to load content:", error);
             }
         };
         loadContent();
-    }, [user, collectionName, viewMode, currentLogicalDay, selectedDate, repeatsReady, backlogReady]);
+        // 날짜를 빨리 넘기면 앞서 출발한 불러오기가 늦게 도착해 다른 날 내용을 덮을 수 있어 막는다
+        return () => { cancelled = true; };
+    }, [user, collectionName, viewMode, currentLogicalDay, selectedDate]);
 
     // 안내는 잠깐만 띄운다
     useEffect(() => {
@@ -829,24 +881,9 @@ const TodoTab: React.FC<TodoTabProps> = ({
         return () => clearTimeout(timer);
     }, [autoAdded]);
 
-    // 대기 목록과 반복 일정 규칙 (투두 탭에서 한 번만 읽는다)
-    useEffect(() => {
-        if (!user) return;
-        let cancelled = false;
-        getBacklog(user.uid, collectionName)
-            .then(text => { if (!cancelled) setBacklog(parseBacklog(text)); })
-            .catch(e => console.error('대기 목록을 불러오지 못했습니다:', e))
-            .finally(() => { if (!cancelled) setBacklogReady(true); });
-        getRecurringTodos(user.uid)
-            .then(rules => { if (!cancelled) setRepeats(rules); })
-            .catch(e => console.error('반복 일정을 불러오지 못했습니다:', e))
-            // 실패해도 내용은 불러와야 한다 (반복 일정만 못 들어갈 뿐)
-            .finally(() => { if (!cancelled) setRepeatsReady(true); });
-        return () => { cancelled = true; };
-    }, [user, collectionName]);
-
     // Load history (last 30 days) - also used for stats in edit mode
     useEffect(() => {
+        let cancelled = false;
         const loadHistory = async () => {
             if (!user) return;
             // Load history for both 'history' and 'edit' modes (for stats)
@@ -856,13 +893,18 @@ const TodoTab: React.FC<TodoTabProps> = ({
                 const logicalToday = getLogicalDate();
                 const endDate = endOfDay(logicalToday);
                 const startDate = startOfDay(subDays(logicalToday, 29));
+                // 기기 캐시로 먼저 채우고(통계·히스토리가 바로 보이게), 서버 응답으로 맞춘다
+                const cached = await getTodosFromCache(user.uid, startDate, endDate, collectionName);
+                if (cancelled) return;
+                if (cached) setHistoryTodos(prev => (prev.length === 0 ? cached : prev));
                 const todos = await getTodos(user.uid, startDate, endDate, collectionName);
-                setHistoryTodos(todos);
+                if (!cancelled) setHistoryTodos(todos);
             } catch (error) {
                 console.error("Failed to load history:", error);
             }
         };
         loadHistory();
+        return () => { cancelled = true; };
     }, [user, viewMode, collectionName, currentLogicalDay]);
 
     // Load all todos for level calculation (all time)
