@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cleanNote, collectArchiveNotes, groupArchive, noteDateOf, type ArchiveNote } from './obsidianArchive';
+import { cleanNote, collectArchiveNotes, diaryNotes, extractDiaryRecords, groupArchive, noteDateOf, type ArchiveNote } from './obsidianArchive';
 
 describe('파일 이름의 날짜', () => {
     it('yyyyMMdd로 시작하면 날짜, 아니면 null', () => {
@@ -62,5 +62,30 @@ describe('달별 묶기', () => {
         expect(groups.map(g => g.key)[1]).toBe('2024-06-2');
         expect(groups.flatMap(g => g.notes)).toHaveLength(5);
         expect(groupArchive(big, 800)[0].hash).toBe(groups[0].hash);
+    });
+});
+
+describe('한 줄 일기 내보내기 풀기', () => {
+    // 실제 2018.md처럼 줄바꿈 없이 이어 붙고, 같은 기록이 두 번 들어간 것도 있다
+    const raw = '제목 줄\n'
+        + '{"created_at":1529944705705,"date_key":"20180621","text":"내향성에 관한 글 올림.","type":200}'
+        + '{"created_at":1530598576164,"date_key":"20180702","text":"월례조회 \\"제비\\" 뽑기 {당첨}됨.","type":200}'
+        + '{"created_at":1530598576164,"date_key":"20180702","text":"월례조회 \\"제비\\" 뽑기 {당첨}됨.","type":200}\n'
+        + '{"created_at":1530598620528,"date_key":"20180702","text":"저녁엔 산책.","type":200}'
+        + '{"created_at":1,"date_key":"20180703",broken';
+
+    it('객체를 꺼내고, 못 읽는 조각과 다른 글은 남긴다', () => {
+        const { records, rest } = extractDiaryRecords(raw);
+        expect(records.map(r => r.d)).toEqual(['2018-06-21', '2018-07-02', '2018-07-02', '2018-07-02']);
+        expect(records[1].text).toBe('월례조회 "제비" 뽑기 {당첨}됨.');
+        expect(rest).toBe('제목 줄\n\n{"created_at":1,"date_key":"20180703",broken');
+    });
+
+    it('날짜별 노트로 묶고 같은 글은 한 번만', () => {
+        const notes = diaryNotes(extractDiaryRecords(raw).records, '2018');
+        expect(notes).toEqual([
+            { d: '2018-06-21', t: '2018 · 한 줄 일기', x: '내향성에 관한 글 올림.' },
+            { d: '2018-07-02', t: '2018 · 한 줄 일기', x: '월례조회 "제비" 뽑기 {당첨}됨.\n\n저녁엔 산책.' },
+        ]);
     });
 });

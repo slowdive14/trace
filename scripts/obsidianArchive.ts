@@ -47,6 +47,67 @@ export const cleanNote = (raw: string): string =>
         .replace(/\n{3,}/g, '\n\n')
         .trim();
 
+export interface DiaryRecord {
+    /** yyyy-MM-dd */
+    d: string;
+    text: string;
+    createdAt: number;
+}
+
+/**
+ * 옛 연도 노트(2017.md 등)에 붙어 있는 한 줄 일기 앱 내보내기를 꺼낸다.
+ * {"created_at":…,"date_key":"20180621","text":"…","type":200} 가 줄바꿈 없이 이어 붙어 있다.
+ * 따옴표 안의 중괄호에 속지 않게 글자 단위로 객체 끝을 찾고, 못 읽는 조각은 글로 남긴다.
+ */
+export const extractDiaryRecords = (text: string): { records: DiaryRecord[]; rest: string } => {
+    const records: DiaryRecord[] = [];
+    let rest = '';
+    let i = 0;
+    while (i < text.length) {
+        const start = text.indexOf('{"created_at"', i);
+        if (start < 0) { rest += text.slice(i); break; }
+        rest += text.slice(i, start);
+        // 객체 끝 찾기 (문자열 안의 괄호·이스케이프는 건너뛴다)
+        let depth = 0, inStr = false, end = -1;
+        for (let j = start; j < text.length; j++) {
+            const c = text[j];
+            if (inStr) {
+                if (c === '\\') j++;
+                else if (c === '"') inStr = false;
+            } else if (c === '"') inStr = true;
+            else if (c === '{') depth++;
+            else if (c === '}' && --depth === 0) { end = j; break; }
+        }
+        if (end < 0) { rest += text.slice(start); break; }
+        try {
+            const o = JSON.parse(text.slice(start, end + 1)) as { created_at?: number; date_key?: string; text?: string };
+            const dk = o.date_key ?? '';
+            if (/^\d{8}$/.test(dk) && typeof o.text === 'string') {
+                records.push({ d: `${dk.slice(0, 4)}-${dk.slice(4, 6)}-${dk.slice(6, 8)}`, text: o.text.trim(), createdAt: o.created_at ?? 0 });
+            } else {
+                rest += text.slice(start, end + 1);
+            }
+        } catch {
+            rest += text.slice(start, end + 1);
+        }
+        i = end + 1;
+    }
+    return { records, rest: rest.replace(/\n{3,}/g, '\n\n').trim() };
+};
+
+/** 한 줄 일기를 날짜별 노트로. 같은 글이 두 번 들어간 것은 하나만 남긴다 */
+export const diaryNotes = (records: DiaryRecord[], source: string): ArchiveNote[] => {
+    const byDate = new Map<string, DiaryRecord[]>();
+    for (const r of records) {
+        if (!r.text) continue;
+        (byDate.get(r.d) ?? byDate.set(r.d, []).get(r.d)!).push(r);
+    }
+    return [...byDate.entries()].map(([d, list]) => {
+        const texts = [...new Set(list.sort((a, b) => a.createdAt - b.createdAt).map(r => r.text))];
+        return { d, t: `${source} · 한 줄 일기`, x: texts.join('\n\n') };
+    });
+};
+
 /** 다른 사람과의 대화 내보내기처럼 올리지 않을 파일 */
 const EXCLUDE = /kakaotalk|카카오톡/i;
 
@@ -62,9 +123,12 @@ export const collectArchiveNotes = (dailyRoot: string, until: string): ArchiveNo
             if (!name.endsWith('.md') || EXCLUDE.test(name)) continue;
             const d = noteDateOf(name);
             if (d ? d > until : !early) continue;
-            const x = cleanNote(readFileSync(full, 'utf8'));
-            if (!x) continue;
-            out.push({ d: d ?? '', t: name.replace(/\.md$/, ''), x });
+            const title = name.replace(/\.md$/, '');
+            // 한 줄 일기 내보내기는 날짜별 노트로 풀고, 나머지 글만 원래 노트로 둔다
+            const { records, rest } = extractDiaryRecords(cleanNote(readFileSync(full, 'utf8')));
+            out.push(...diaryNotes(records, title).filter(n => n.d <= until));
+            if (!rest) continue;
+            out.push({ d: d ?? '', t: title, x: rest });
         }
     };
     for (const ent of readdirSync(dailyRoot, { withFileTypes: true })) {
