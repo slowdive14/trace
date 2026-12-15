@@ -24,7 +24,7 @@ import { format, subDays, addDays, startOfDay } from 'date-fns';
 import { exportDailyMarkdown } from '../src/utils/exportUtils';
 import type { Entry, Expense, Todo, Worry, WorryEntry } from '../src/types/types';
 import {
-    replaceSereinSection, noteRelPath, renderTemplate, findUnresolvedTags,
+    replaceSereinSection, noteRelPath, renderTemplate, findUnresolvedTags, ensureDailyFrontmatter,
     DEFAULT_NOTE_PATH, DEFAULT_TEMPLATE_PATH, SECTION_HEADING,
 } from './obsidianNote';
 import { syncToggl } from './sync-toggl';
@@ -200,7 +200,7 @@ async function main() {
                 continue;
             }
 
-            const rendered = renderTemplate(readFileSync(tplPath, 'utf8'), date);
+            const rendered = ensureDailyFrontmatter(renderTemplate(readFileSync(tplPath, 'utf8'), date), date);
             const unresolved = findUnresolvedTags(rendered);
             if (unresolved.length) {
                 console.warn(`  ⚠ ${dateStr} 템플릿에 처리 못한 태그가 남았습니다: ${unresolved.join(', ')}`);
@@ -216,7 +216,9 @@ async function main() {
         const original = created && dryRun
             ? renderTemplate(readFileSync(join(cfg.vaultPath, cfg.templatePath ?? DEFAULT_TEMPLATE_PATH), 'utf8'), date)
             : readFileSync(notePath, 'utf8');
-        const next = replaceSereinSection(original, markdown, cfg.sectionEndHeading);
+        const replaced = replaceSereinSection(original, markdown, cfg.sectionEndHeading);
+        // 템플릿에서 date·week·month가 빠져 만들어진 노트도 동기화할 때 채운다 (옵시디언 집계가 이 값을 쓴다)
+        const next = replaced === null ? null : ensureDailyFrontmatter(replaced, date);
         if (next === null) {
             skipped.push(`${dateStr} ('${SECTION_HEADING}' 섹션 없음)`);
             continue;

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { replaceSereinSection } from './obsidianNote';
+import { replaceSereinSection, ensureDailyFrontmatter, renderTemplate } from './obsidianNote';
 
 /** 실제 일간노트와 같은 모양 */
 const noteWithEmptySection = `---
@@ -91,5 +91,54 @@ describe('replaceSereinSection', () => {
         const out = replaceSereinSection('# 앞\n내용\n\n# Serein\n', body)!;
         expect(out).toContain('- 09:00 산책');
         expect(out).toContain('# 앞');
+    });
+});
+
+describe('일간노트 frontmatter 채우기', () => {
+    // 2026-11-24 템플릿 수정 뒤 만들어진 노트 모양 (date·week·month 없음)
+    const brokenNote = `---
+tags:
+  - daily_note
+type: daily
+publish: false
+---
+
+
+# 📋 이번 주
+`;
+
+    it('빠진 date·week·month를 type: 앞에 넣는다 (일요일 시작 주차)', () => {
+        const fixed = ensureDailyFrontmatter(brokenNote, new Date(2026, 10, 24, 12));
+        expect(fixed).toBe(`---
+tags:
+  - daily_note
+date: 2026-11-24
+week: 2026-W48
+month: 2026-11
+type: daily
+publish: false
+---
+
+
+# 📋 이번 주
+`);
+    });
+
+    it('이미 있는 값은 건드리지 않고, 다시 돌려도 그대로다', () => {
+        const once = ensureDailyFrontmatter(brokenNote, new Date(2026, 10, 24, 12));
+        expect(ensureDailyFrontmatter(once, new Date(2026, 10, 24, 12))).toBe(once);
+        expect(ensureDailyFrontmatter(noteWithEmptySection, new Date(2026, 7, 10, 12)))
+            .toContain('date: 2026-08-10\nweek: 2026-W33\nmonth: 2026-08\n---');
+    });
+
+    it('frontmatter가 없는 노트는 그대로 둔다', () => {
+        expect(ensureDailyFrontmatter('# 제목\n', new Date(2026, 10, 24))).toBe('# 제목\n');
+    });
+});
+
+describe('템플릿 날짜 형식', () => {
+    it('moment의 [W] 글자 그대로 표기를 처리한다', () => {
+        const out = renderTemplate('week: <% tp.date.now("YYYY-[W]ww") %>\nmonth: <% tp.date.now("YYYY-MM") %>', new Date(2026, 10, 22, 12));
+        expect(out).toBe('week: 2026-W48\nmonth: 2026-11');
     });
 });

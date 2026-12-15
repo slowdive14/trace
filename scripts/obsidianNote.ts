@@ -22,8 +22,11 @@ export function renderTemplate(template: string, date: Date): string {
         HH: 'HH', mm: 'mm', ss: 'ss',
         ww: 'ww', w: 'w',   // 로컬 주차 — Templater(moment)의 ww와 같은 기준
     };
+    // moment는 [W]처럼 대괄호 안을 글자 그대로 쓴다. date-fns는 작은따옴표로 감싼다.
     const toDateFns = (fmt: string) =>
-        fmt.replace(/YYYY|YY|MMMM|MMM|MM|dddd|ddd|DD|HH|mm|ss|ww|M|D|w/g, t => TOKENS[t] ?? t);
+        fmt.split(/(\[[^\]]*\])/).map(part => part.startsWith('[') && part.endsWith(']')
+            ? `'${part.slice(1, -1).replace(/'/g, "''")}'`
+            : part.replace(/YYYY|YY|MMMM|MMM|MM|dddd|ddd|DD|HH|mm|ss|ww|M|D|w/g, t => TOKENS[t] ?? t)).join('');
 
     return template
         // 실행 블록 제거 (여닫는 태그 사이 전부)
@@ -37,6 +40,29 @@ export function renderTemplate(template: string, date: Date): string {
             }
         })
         .replace(/^\n+/, '');   // 실행 블록 자리에 남은 빈 줄 정리
+}
+
+/**
+ * 일간노트 frontmatter에 date·week·month가 없으면 채운다.
+ * 옵시디언의 성취도·주간 쿼리가 이 값으로 노트를 고르기 때문에, 템플릿에서 줄이 빠지면
+ * 그날부터 집계에서 통째로 사라진다 (2026-11-24 템플릿 수정 뒤 실제로 그랬다).
+ * 이미 있는 값은 건드리지 않는다. frontmatter가 없으면 그대로 둔다.
+ */
+export function ensureDailyFrontmatter(note: string, date: Date): string {
+    const m = note.match(/^---\n([\s\S]*?)\n---(\n|$)/);
+    if (!m) return note;
+    const lines = m[1].split('\n');
+    const has = (key: string) => lines.some(l => l.startsWith(`${key}:`));
+    const add = [
+        ['date', format(date, 'yyyy-MM-dd')],
+        ['week', format(date, "yyyy-'W'ww")],
+        ['month', format(date, 'yyyy-MM')],
+    ].filter(([k]) => !has(k)).map(([k, v]) => `${k}: ${v}`);
+    if (add.length === 0) return note;
+    // 예전 노트와 같은 자리(type: 앞)에 둔다. 없으면 frontmatter 끝에
+    const at = lines.findIndex(l => l.startsWith('type:'));
+    if (at >= 0) lines.splice(at, 0, ...add); else lines.push(...add);
+    return `---\n${lines.join('\n')}\n---${m[2]}${note.slice(m[0].length)}`;
 }
 
 /** 렌더링 후에도 남아 있는 Templater 태그 (사람이 확인해야 함) */
