@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from './AuthContext';
 import { saveBrainDump, updateBrainDump, getBrainDumps, deleteBrainDump } from '../services/firestore';
-import { analyzeBrainDump } from '../services/gemini';
+import { analyzeBrainDump, getGeminiApiKey } from '../services/gemini';
 import type { BrainDump } from '../types/types';
 import { format } from 'date-fns';
 import { ko } from 'date-fns/locale';
@@ -475,7 +475,7 @@ const BrainDumpTab: React.FC = () => {
   // ─── Result View ───
   if (view === 'result' && currentResult) {
     const insight = currentResult.insight;
-    const hasApiKey = !!localStorage.getItem('gemini_api_key') || !!import.meta.env.VITE_GEMINI_API_KEY;
+    const hasApiKey = !!getGeminiApiKey();
 
     return (
       <div className="pb-16 px-4">

@@ -1,4 +1,5 @@
 import type { ExpenseCategory } from '../types/types';
+import { getGeminiApiKey } from '../services/gemini';
 
 // 키워드 기반 카테고리 매칭
 const CATEGORY_KEYWORDS: Record<ExpenseCategory, string[]> = {
@@ -46,7 +47,7 @@ export async function classifyExpenseWithAI(description: string): Promise<Expens
     // 키워드 매칭 실패 시 Gemini API 사용
     try {
         // localStorage 또는 환경변수에서 API 키 읽기 (우선순위: 환경변수 > localStorage)
-        const apiKey = import.meta.env.VITE_GEMINI_API_KEY || localStorage.getItem('gemini_api_key');
+        const apiKey = getGeminiApiKey();
         if (!apiKey) {
             console.log('Gemini API key not found in settings');
             return '기타';

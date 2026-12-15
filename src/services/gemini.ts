@@ -1,17 +1,20 @@
 import { GoogleGenerativeAI } from "@google/generative-ai";
 import type { BrainDumpInsight, MonthlyReview, SleepCoaching } from "../types/types";
 
-const getApiKey = () => {
-    // 1. Try environment variable
-    const envKey = import.meta.env.VITE_GEMINI_API_KEY;
-    if (envKey) return envKey;
-
-    // 2. Try localStorage (shared with Expense feature)
-    const localKey = localStorage.getItem('gemini_api_key');
-    if (localKey) return localKey;
-
-    return null;
+/**
+ * Gemini 키는 설정 창에서 넣어 이 기기에만 둔 것만 쓴다.
+ * VITE_ 환경 변수는 빌드 결과물(공개되는 JS)에 그대로 박혀서, 로컬에서 빌드한 파일을 올리면
+ * 키가 공개된다. 그래서 환경 변수로는 읽지 않는다.
+ */
+export const getGeminiApiKey = (): string | null => {
+    try {
+        return localStorage.getItem('gemini_api_key');
+    } catch {
+        return null;
+    }
 };
+
+const getApiKey = getGeminiApiKey;
 
 export const generateWorryActions = async (worryContent: string): Promise<string[]> => {
     const apiKey = getApiKey();
