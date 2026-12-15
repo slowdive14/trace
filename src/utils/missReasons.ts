@@ -111,7 +111,8 @@ export interface ReasonSummary {
  */
 export const summarizeReasons = (records: MissRecord[], direction: MissDirection): ReasonSummary | null => {
     const recent = records
-        .filter(r => r.direction === direction)
+        // 이유를 아직 고르지 않은 기록('')은 세지 않는다
+        .filter(r => r.direction === direction && r.reason)
         .sort((a, b) => b.at - a.at)
         .slice(0, REASON_RECENT);
     if (recent.length < REASON_MIN_COUNT) return null;

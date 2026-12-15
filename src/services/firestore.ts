@@ -916,6 +916,21 @@ export const getNoteStats = async (userId: string): Promise<NoteStats | null> =>
     return { groups, updatedAt: data.updatedAt?.toDate?.() ?? null };
 };
 
+// 못 지킨 날 직접 고른 이유: missDays/{yyyy-MM-dd} { reasons: string[] }
+export const getMissDays = async (userId: string): Promise<Record<string, string[]>> => {
+    const q = collection(db, `users/${userId}/missDays`);
+    const snap = await getDocs(q).catch(() => getDocsFromCache(q));
+    const out: Record<string, string[]> = {};
+    snap.docs.forEach(d => { out[d.id] = (d.data().reasons ?? []) as string[]; });
+    return out;
+};
+
+export const saveMissDay = async (userId: string, date: string, reasons: string[]): Promise<void> => {
+    const ref = doc(db, `users/${userId}/missDays`, date);
+    if (reasons.length === 0) await deleteDoc(ref);
+    else await setDoc(ref, { reasons, updatedAt: Timestamp.now() });
+};
+
 // 원칙의 주간 목표를 직접 올린 기록: { [원칙 id]: { [주 월요일]: 목표 } }
 export const getPrincipleTargets = async (userId: string): Promise<Record<string, Record<string, number>>> => {
     const ref = doc(db, `users/${userId}/settings`, 'principleTargets');

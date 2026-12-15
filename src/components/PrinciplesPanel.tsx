@@ -7,7 +7,8 @@ import {
     DEFAULT_PRINCIPLES, principleWeeks, weeklyTargets, TARGETS_SINCE,
     type Principle, type PrincipleSources, type TargetOverrides, type WeekTarget,
 } from '../utils/principles';
-import { baselineOf, dayFacts, describeFinding, emotionPatterns, formatClock } from '../utils/patterns';
+import { baselineOf, dayFacts, formatClock } from '../utils/patterns';
+import MissedDaysSection from './MissedDaysSection';
 import { buildReceipt, formatMinutes } from '../utils/receipt';
 import { extractSleepRecords } from '../utils/sleepUtils';
 import { findEmotionByTag, getEmotionName } from '../utils/emotionTags';
@@ -24,8 +25,6 @@ interface PrinciplesPanelProps {
 const WEEKS = 4;
 /** 목표를 이어 오며 계산할 주 (오래 전 실적부터 차례로 따진다) */
 const HISTORY_WEEKS = 12;
-/** 감정과 함께 나타난 것을 볼 기간 */
-const PATTERN_DAYS = 56;
 const DAY_LABELS = ['월', '화', '수', '목', '금', '토', '일'];
 
 /** 그 주(월~일)가 걸친 달: '12월' 또는 달이 바뀌는 주는 '11–12월' */
@@ -106,7 +105,7 @@ const PrinciplesPanel: React.FC<PrinciplesPanelProps> = ({ todos, reflections, e
         [src, todayStr, overrides],
     );
 
-    // 지난주(월~일) 기준선, 최근 8주 감정과 함께 나타난 것
+    // 지난주(월~일) 기준선
     const sleep = useMemo(() => extractSleepRecords(entries), [entries]);
     const lastMonday = startOfWeek(subDays(parseISO(todayStr), 7), { weekStartsOn: 1 });
     const lastWeekDates = useMemo(
@@ -121,10 +120,6 @@ const PrinciplesPanel: React.FC<PrinciplesPanelProps> = ({ todos, reflections, e
         const receipt = buildReceipt('week', parseISO(lastWeekDates[0]), lastWeekDates.map(d => ({ date: d, content: todoMap[d] ?? '' })), template, wakeByDate, todayStr);
         return { ...baselineOf(facts), routines: receipt.routines, focusMinutes: receipt.focusMinutes };
     }, [lastWeekDates, todoMap, entries, sleep, template, todayStr]);
-    const patterns = useMemo(() => {
-        const dates = Array.from({ length: PATTERN_DAYS }, (_, i) => format(subDays(parseISO(todayStr), PATTERN_DAYS - i), 'yyyy-MM-dd'));
-        return emotionPatterns(dayFacts(dates, todoMap, entries, sleep)).slice(0, 6);
-    }, [todayStr, todoMap, entries, sleep]);
 
     const setTarget = async (principleId: string, weekStart: string, value: number | null) => {
         if (!user) return;
@@ -269,36 +264,8 @@ const PrinciplesPanel: React.FC<PrinciplesPanelProps> = ({ todos, reflections, e
                 )}
             </section>
 
-            {/* 감정과 행동이 같은 날 함께 나타난 것 */}
-            <section className="bg-bg-tertiary rounded-xl p-4">
-                <h3 className="text-sm font-semibold text-text-primary mb-1">
-                    <span>감정과 함께 나타난 것</span>
-                    <span className="ml-1.5 text-[11px] font-normal text-text-secondary">최근 8주</span>
-                </h3>
-                <p className="text-[11px] text-text-secondary mb-3 break-keep">
-                    어떤 감정을 기록한 날과 아닌 날을 나눠 비교했어요. 같은 날 함께 나타났다는 뜻이지, 그 감정 때문이라는 뜻은 아니에요.
-                    양쪽 모두 3일 이상이고 차이가 뚜렷할 때만 보여 줘요.
-                </p>
-                {patterns.length === 0 ? (
-                    <p className="text-xs text-text-secondary">아직 뚜렷하게 함께 나타난 것이 없어요. 감정 기록이 쌓이면 보여 드릴게요.</p>
-                ) : (
-                    <ul className="space-y-2.5">
-                        {patterns.map(pt => (
-                            <li key={pt.tag} className="text-xs">
-                                <div className="text-text-primary font-medium">
-                                    {findEmotionByTag(pt.tag)?.emoji} {getEmotionName(pt.tag)}
-                                    <span className="ml-1 font-normal text-text-secondary">기록한 날 {pt.days}일</span>
-                                </div>
-                                <ul className="mt-0.5 space-y-0.5 text-text-secondary">
-                                    {pt.findings.map(f => (
-                                        <li key={f.metric} className="break-keep">· {describeFinding(f)} <span className="text-text-secondary/60">({f.nWith}일 / {f.nWithout}일)</span></li>
-                                    ))}
-                                </ul>
-                            </li>
-                        ))}
-                    </ul>
-                )}
-            </section>
+            {/* 못 지킨 날 돌아보기: 그날의 조건(계획량·잠·감정·오래 걸린 일)과 직접 고른 이유 */}
+            <MissedDaysSection todayStr={todayStr} todos={todoMap} reflections={reflections} entries={entries} sleep={sleep} />
         </div>
     );
 };

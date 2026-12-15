@@ -23,7 +23,6 @@ import {
     deferKey, collectDeferrals, deferralCount, removeDeferredTrace,
 } from '../utils/todoLine';
 import TimeBudgetCard from './TimeBudgetCard';
-import MissReasonPrompt, { type MissPromptData } from './MissReasonPrompt';
 import {
     getDueRepeats, appendTodoLine, appendTodoLines,
     parseBacklog, formatBacklog, removeBacklogItem, setBacklogDue,
@@ -589,8 +588,9 @@ const TodoTab: React.FC<TodoTabProps> = ({
         expected?: Expectation;
     } | null>(null);
     // 걸린 시간이 예상과 크게 어긋났을 때 띄우는 '왜 달랐나요?' 창, 그리고 쌓인 답
-    const [missPrompt, setMissPrompt] = useState<(MissPromptData & { date: string; kind: Expectation['kind'] }) | null>(null);
     const [missRecords, setMissRecords] = useState<MissRecord[]>([]);
+    const missRecordsRef = useRef(missRecords);
+    missRecordsRef.current = missRecords;
     const [minutesInput, setMinutesInput] = useState<string>('');
     // 걸린 시간을 붙일 항목을 못 찾았을 때 창에 띄우는 안내 (입력한 시간이 조용히 사라지지 않게)
     const [timeError, setTimeError] = useState<string | null>(null);
@@ -1109,24 +1109,18 @@ const TodoTab: React.FC<TodoTabProps> = ({
     const overReasons = useMemo(() => summarizeReasons(missRecords, 'over'), [missRecords]);
     const underReasons = useMemo(() => summarizeReasons(missRecords, 'under'), [missRecords]);
 
-    const pickMissReason = useCallback((reason: string) => {
-        if (!missPrompt) return;
-        const record: MissRecord = {
-            date: missPrompt.date,
-            text: missPrompt.text,
-            expected: missPrompt.expected,
-            actual: missPrompt.actual,
-            kind: missPrompt.kind,
-            direction: missPrompt.direction,
-            reason,
-            at: Date.now(),
-        };
-        setMissPrompt(null);
-        // 같은 날 같은 일을 다시 답하면 앞의 답을 바꾼다 (저장도 같은 문서를 덮어쓴다)
-        setMissRecords(prev => [record, ...prev.filter(r => !(r.date === record.date && r.text === record.text))]);
-        if (user) saveMissRecord(user.uid, record).catch(err => console.error('Failed to save miss reason:', err));
-    }, [missPrompt, user]);
-    const dismissMissPrompt = useCallback(() => setMissPrompt(null), []);
+    /**
+     * 예상과 크게 어긋난 사실을 묻지 않고 남긴다.
+     * 예전에는 시간을 적자마자 '왜 달랐나요?' 창을 띄웠는데, 다음 일로 넘어가는 순간이라 거의 넘겼고
+     * 답하지 않으면 어긋난 사실도 남지 않았다. 이유는 원칙 탭 '못 지킨 날 돌아보기'에서 고른다.
+     * 같은 날 같은 일에 이미 고른 이유가 있으면 그대로 둔다.
+     */
+    const recordMiss = useCallback((record: Omit<MissRecord, 'reason' | 'at'>) => {
+        const previous = missRecordsRef.current.find(r => r.date === record.date && r.text === record.text);
+        const full: MissRecord = { ...record, reason: previous?.reason ?? '', at: Date.now() };
+        setMissRecords(prev => [full, ...prev.filter(r => !(r.date === full.date && r.text === full.text))]);
+        if (user) saveMissRecord(user.uid, full).catch(err => console.error('Failed to save miss record:', err));
+    }, [user]);
 
     // 앱에 남긴 '(30m)' 기록. 오늘 적힌 시간은 아직 계획일 수 있어 뺀다
     const appSamples = useMemo(() => collectAppSamples(
@@ -1796,11 +1790,11 @@ const TodoTab: React.FC<TodoTabProps> = ({
             lines[idx] = setLineMinutes(lines[idx], minutes);
             writeLines(lines);
 
-            // 예상과 크게 어긋났으면 왜 그랬는지 한 번 묻는다 (답하지 않아도 된다)
+            // 예상과 크게 어긋났으면 그 사실만 남긴다 (이유는 원칙 탭에서 나중에 고른다)
             const exp = popup.expected;
             const direction = exp ? missDirection(exp, minutes) : null;
             if (exp && direction) {
-                setMissPrompt({
+                recordMiss({
                     text: recordTextFromLine(popup.lineText),
                     expected: exp.minutes,
                     actual: minutes,
@@ -1841,9 +1835,9 @@ const TodoTab: React.FC<TodoTabProps> = ({
         } catch (error) {
             console.error('Failed to create action entry:', error);
         }
-    }, [timePopup, user, getHistoryContent, saveHistoryContent, saveContentNow, selectedDate]);
+    }, [timePopup, user, getHistoryContent, saveHistoryContent, saveContentNow, selectedDate, recordMiss]);
 
-    const insertText = (text: string, cursorOffset = 0) => {
+    const insertText =(text: string, cursorOffset = 0) => {
         if (!textareaRef.current) return;
 
         const start = textareaRef.current.selectionStart;
@@ -3216,9 +3210,6 @@ const TodoTab: React.FC<TodoTabProps> = ({
             )}
 
             {/* 걸린 시간이 예상과 크게 어긋났을 때 이유를 한 번 묻는다 */}
-            {missPrompt && (
-                <MissReasonPrompt prompt={missPrompt} onPick={pickMissReason} onDismiss={dismissMissPrompt} />
-            )}
 
             {/* 실행시간 입력 팝업 */}
             {timePopup && (() => {

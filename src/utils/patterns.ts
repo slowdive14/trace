@@ -1,8 +1,7 @@
 /**
  * 관찰 데이터로 '나'를 파악한다 (판단 없이 숫자만).
  * - 지난주 기준선: 투두·미룬 항목·기상·취침·자주 기록한 감정
- * - 감정과 함께 나타난 것: 어떤 감정을 기록한 날과 아닌 날의 행동 차이
- * 같은 날 함께 나타났다는 사실만 보여 준다. 원인이라고 말하지 않는다.
+ * (못 지킨 날의 조건은 missedDays.ts)
  */
 import { addDays, format, parseISO } from 'date-fns';
 import { calculateWeightedSummary, parseTodos } from './todoUtils';
@@ -106,70 +105,4 @@ export const baselineOf = (facts: DayFacts[], topEmotions = 5): WeekBaseline => 
             .slice(0, topEmotions)
             .map(([tag, days]) => ({ tag, days })),
     };
-};
-
-export type PatternMetric = 'completion' | 'deferred' | 'wake' | 'bed';
-
-export interface PatternFinding {
-    metric: PatternMetric;
-    /** 그 감정을 기록한 날의 평균 */
-    withValue: number;
-    /** 기록하지 않은 날의 평균 */
-    withoutValue: number;
-    nWith: number;
-    nWithout: number;
-}
-
-export interface EmotionPattern {
-    tag: string;
-    /** 그 감정을 기록한 날 수 */
-    days: number;
-    findings: PatternFinding[];
-}
-
-/** 차이로 볼 최소 크기 (이보다 작으면 우연일 가능성이 커서 보여 주지 않는다) */
-const THRESHOLD: Record<PatternMetric, number> = { completion: 15, deferred: 1, wake: 30, bed: 30 };
-
-/**
- * 감정마다, 그 감정을 기록한 날과 아닌 날의 행동 평균을 비교한다.
- * 양쪽 모두 minDays일 이상 있고 차이가 기준보다 클 때만 낸다.
- */
-export const emotionPatterns = (facts: DayFacts[], minDays = 3): EmotionPattern[] => {
-    const tags = new Set(facts.flatMap(f => f.emotions));
-    const out: EmotionPattern[] = [];
-    for (const tag of tags) {
-        const withTag = facts.filter(f => f.emotions.includes(tag));
-        const without = facts.filter(f => !f.emotions.includes(tag));
-        if (withTag.length < minDays) continue;
-        const findings: PatternFinding[] = [];
-        for (const metric of ['completion', 'deferred', 'wake', 'bed'] as PatternMetric[]) {
-            // 미룬 항목은 투두가 있던 날끼리만 비교한다
-            const pick = (fs: DayFacts[]) => fs
-                .filter(f => (metric === 'deferred' ? f.completion !== null : f[metric] !== null))
-                .map(f => f[metric] as number);
-            const a = pick(withTag);
-            const b = pick(without);
-            if (a.length < minDays || b.length < minDays) continue;
-            const wa = avg(a)!;
-            const wb = avg(b)!;
-            if (Math.abs(wa - wb) < THRESHOLD[metric]) continue;
-            findings.push({ metric, withValue: wa, withoutValue: wb, nWith: a.length, nWithout: b.length });
-        }
-        if (findings.length) out.push({ tag, days: withTag.length, findings });
-    }
-    return out.sort((x, y) => y.findings.length - x.findings.length || y.days - x.days);
-};
-
-/** 사람이 읽을 한 줄 (사실만) */
-export const describeFinding = (f: PatternFinding): string => {
-    switch (f.metric) {
-        case 'completion':
-            return `투두 달성률 ${Math.round(f.withValue)}% (다른 날 ${Math.round(f.withoutValue)}%)`;
-        case 'deferred':
-            return `미룬 항목 하루 ${f.withValue.toFixed(1)}개 (다른 날 ${f.withoutValue.toFixed(1)}개)`;
-        case 'wake':
-            return `기상 ${formatClock(f.withValue)} (다른 날 ${formatClock(f.withoutValue)})`;
-        case 'bed':
-            return `그날 밤 취침 ${formatClock(f.withValue, true)} (다른 날 ${formatClock(f.withoutValue, true)})`;
-    }
 };
