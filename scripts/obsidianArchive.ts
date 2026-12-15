@@ -108,6 +108,40 @@ export const diaryNotes = (records: DiaryRecord[], source: string): ArchiveNote[
     });
 };
 
+/**
+ * Dynalist 개요 내보내기(.txt, 탭 들여쓰기) '사람 → 주차 → 날짜(3/1) → 할 일'을 날짜별 노트로 묶는다.
+ * 한 노트에 그날 사람별 할 일을 모은다. 연도는 파일 이름(2022.03.txt)에서, 12월 파일의 1/x는 다음 해로 본다.
+ */
+export const parseDynalistMonth = (text: string, year: number, month: number, title: string): ArchiveNote[] => {
+    const byDate = new Map<string, Map<string, string[]>>();
+    let person = '';
+    let date = '';
+    let dateIndent = -1;
+    for (const raw of text.replace(/\r\n/g, '\n').split('\n')) {
+        if (!raw.trim()) continue;
+        const indent = raw.match(/^\t*/)![0].length;
+        const line = raw.trim();
+        if (indent === 0) { person = line; date = ''; continue; }
+        const dm = line.match(/^(\d{1,2})\/(\d{1,2})\.?$/);
+        if (dm) {
+            const mo = +dm[1];
+            const y = month === 12 && mo === 1 ? year + 1 : month === 1 && mo === 12 ? year - 1 : year;
+            date = `${y}-${String(mo).padStart(2, '0')}-${dm[2].padStart(2, '0')}`;
+            dateIndent = indent;
+            continue;
+        }
+        if (!date || indent <= dateIndent) { date = indent <= dateIndent ? '' : date; continue; }
+        const people = byDate.get(date) ?? byDate.set(date, new Map()).get(date)!;
+        const items = people.get(person) ?? people.set(person, []).get(person)!;
+        items.push(`${'  '.repeat(indent - dateIndent - 1)}- ${line}`);
+    }
+    return [...byDate.entries()].map(([d, people]) => ({
+        d,
+        t: title,
+        x: [...people.entries()].map(([who, items]) => `## ${who || '기록'}\n${items.join('\n')}`).join('\n\n'),
+    }));
+};
+
 /** 카카오톡 대화 내보내기 파일 */
 const KAKAO = /kakaotalk|카카오톡/i;
 const KAKAO_DAY = /^-+\s*(\d{4})년 (\d{1,2})월 (\d{1,2})일 \S*요일\s*-+\s*$/;
@@ -145,6 +179,13 @@ export const collectArchiveNotes = (dailyRoot: string, until: string): ArchiveNo
             if (name.startsWith('.')) continue;
             const full = join(dir, ent.name);
             if (ent.isDirectory()) { walk(full, early); continue; }
+            // Dynalist 백업(옵시디언에서 안 보이는 .txt): 2022.03.txt 처럼 달별 파일
+            const dyn = name.match(/^(\d{4})\.(\d{2})\.txt$/);
+            if (dyn && dir.normalize('NFC').toLowerCase().includes('dynalist')) {
+                const notes = parseDynalistMonth(readFileSync(full, 'utf8').normalize('NFC'), +dyn[1], +dyn[2], '오전중 모임 (Dynalist)');
+                out.push(...notes.filter(n => n.d <= until));
+                continue;
+            }
             if (!name.endsWith('.md')) continue;
             if (KAKAO.test(name)) {
                 // '누구 with KakaoTalk Chats 2022.08.30-…' → '누구 · 카카오톡'

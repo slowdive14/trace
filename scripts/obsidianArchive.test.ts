@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cleanNote, collectArchiveNotes, diaryNotes, extractDiaryRecords, groupArchive, noteDateOf, splitKakaoByDate, type ArchiveNote } from './obsidianArchive';
+import { cleanNote, collectArchiveNotes, diaryNotes, extractDiaryRecords, groupArchive, noteDateOf, parseDynalistMonth, splitKakaoByDate, type ArchiveNote } from './obsidianArchive';
 
 describe('파일 이름의 날짜', () => {
     it('yyyyMMdd로 시작하면 날짜, 아니면 null', () => {
@@ -100,5 +100,21 @@ describe('카카오톡 대화 나누기', () => {
             { d: '2022-08-30', t: '나 · 카카오톡', x: '[나] [오전 8:11] 첫 메시지\n[나] [오후 6:06] 둘째' },
             { d: '2022-09-01', t: '나 · 카카오톡', x: '[나] [오전 9:00] 셋째' },
         ]);
+    });
+});
+
+describe('Dynalist 백업', () => {
+    it('사람 → 주차 → 날짜 → 할 일을 날짜별로, 사람별로 모은다', () => {
+        const raw = ['가람', '\t1주', '\t\t3/1', '\t\t\t영어 필사', '\t\t\t\t10쪽', '\t\t3/2', '\t\t\t보고서',
+            '나래', '\t1주', '\t\t3/1', '\t\t\t성경 읽기', ''].join('\n');
+        expect(parseDynalistMonth(raw, 2022, 3, '오전중')).toEqual([
+            { d: '2022-03-01', t: '오전중', x: '## 가람\n- 영어 필사\n  - 10쪽\n\n## 나래\n- 성경 읽기' },
+            { d: '2022-03-02', t: '오전중', x: '## 가람\n- 보고서' },
+        ]);
+    });
+
+    it('12월 파일의 1월 날짜는 다음 해', () => {
+        const notes = parseDynalistMonth('가람\n\t5주\n\t\t1/2\n\t\t\t새해 계획', 2021, 12, '오전중');
+        expect(notes[0].d).toBe('2022-01-02');
     });
 });
