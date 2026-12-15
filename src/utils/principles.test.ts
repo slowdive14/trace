@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { DEFAULT_PRINCIPLES, countChars, keptOn, principleWeeks, REFLECTION_MIN_CHARS, type PrincipleSources } from './principles';
+import { DEFAULT_PRINCIPLES, countChars, keptOn, principleWeeks, REFLECTION_MIN_CHARS, weeklyTargets, type PrincipleSources } from './principles';
 import { quoteReflection } from './exportUtils';
 
 describe('회고 글자 수', () => {
@@ -85,5 +85,36 @@ describe('주별로 모으기', () => {
         const weeks = principleWeeks(speaking, new Date(2026, 10, 28), 3, src, today);
         expect(weeks.map(w => w.start)).toEqual(['2026-11-09', '2026-11-16', '2026-11-23']);
         expect(weeks[2].kept).toBe(2);
+    });
+});
+
+describe('주간 목표 (지난주 실적에 맞춘다)', () => {
+    const wk = (start: string, kept: number, counted = 7) => ({ start, days: [], kept, counted });
+
+    it('처음엔 관찰, 다음 주는 지난주 지킨 날, 못 지키면 낮추고 지켜도 저절로 늘리지 않는다', () => {
+        const t = weeklyTargets([wk('11-02', 0, 0), wk('11-09', 3), wk('11-16', 5), wk('11-23', 2), wk('11-30', 2)]);
+        expect(t.map(w => [w.target, w.reason])).toEqual([
+            [null, 'observe'],
+            [null, 'observe'],
+            [3, 'baseline'],
+            [3, 'keep'],       // 지난주 5일 지켜도 목표는 3일 그대로
+            [2, 'lowered'],    // 3일 목표에 2일 → 2일로
+        ]);
+        expect(t.map(w => w.met)).toEqual([null, null, true, false, true]);
+    });
+
+    it('직접 올린 주는 그 값, 다음 주는 그 값을 이어 간다', () => {
+        const t = weeklyTargets([wk('a', 3), wk('b', 3), wk('c', 4), wk('d', 0, 0)], { c: 4 });
+        expect(t.map(w => [w.target, w.reason])).toEqual([[null, 'observe'], [3, 'baseline'], [4, 'raised'], [4, 'keep']]);
+    });
+
+    it('지난주가 0일이면 목표 0일 (관찰만)', () => {
+        const t = weeklyTargets([wk('a', 0), wk('b', 1)]);
+        expect(t[1]).toMatchObject({ target: 0, reason: 'baseline', met: true });
+    });
+
+    it('시작 주 전은 목표 없이, 시작 주는 그 전 주 실적으로 (옛날 0일이 굳지 않게)', () => {
+        const t = weeklyTargets([wk('2026-11-30', 0), wk('2026-12-07', 4), wk('2026-12-14', 1)], {}, '2026-12-14');
+        expect(t.map(w => [w.target, w.reason])).toEqual([[null, 'observe'], [null, 'observe'], [4, 'baseline']]);
     });
 });

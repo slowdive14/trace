@@ -491,7 +491,7 @@ const UnifiedCalendarModal: React.FC<UnifiedCalendarModalProps> = ({ onClose, en
                     {/* 결산 영수증 (하루·한 주·한 달). 달력 대신 자기 기간 이동을 쓴다 */}
                     {activeTab === 'receipt' && <ReceiptPanel entries={entries} todos={todos} />}
                     {/* 내 원칙: 기록으로 잰 이번 주·최근 4주 */}
-                    {activeTab === 'principles' && <PrinciplesPanel todos={todos} reflections={reflections} />}
+                    {activeTab === 'principles' && <PrinciplesPanel todos={todos} reflections={reflections} entries={entries} />}
                     {activeTab !== 'receipt' && activeTab !== 'principles' && (<>
                     {/* 이번 달 기분 흐름 */}
                     {activeTab === 'emotions' && monthEmotionStats.total > 0 && (

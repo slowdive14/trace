@@ -916,6 +916,17 @@ export const getNoteStats = async (userId: string): Promise<NoteStats | null> =>
     return { groups, updatedAt: data.updatedAt?.toDate?.() ?? null };
 };
 
+// 원칙의 주간 목표를 직접 올린 기록: { [원칙 id]: { [주 월요일]: 목표 } }
+export const getPrincipleTargets = async (userId: string): Promise<Record<string, Record<string, number>>> => {
+    const ref = doc(db, `users/${userId}/settings`, 'principleTargets');
+    const snap = await getDoc(ref).catch(() => getDocFromCache(ref));
+    return snap.exists() ? (snap.data().overrides ?? {}) : {};
+};
+
+export const savePrincipleTargets = async (userId: string, overrides: Record<string, Record<string, number>>): Promise<void> => {
+    await setDoc(doc(db, `users/${userId}/settings`, 'principleTargets'), { overrides, updatedAt: Timestamp.now() });
+};
+
 // 옛 옵시디언 일간노트 보관함 (PC 동기화가 달별로 올린다: obsidianArchive/{yyyy-MM}, 목차는 _index)
 export interface ArchiveNote {
     /** yyyy-MM-dd (날짜 없는 옛 노트는 '') */
