@@ -916,6 +916,50 @@ export const getNoteStats = async (userId: string): Promise<NoteStats | null> =>
     return { groups, updatedAt: data.updatedAt?.toDate?.() ?? null };
 };
 
+// 옛 옵시디언 일간노트 보관함 (PC 동기화가 달별로 올린다: obsidianArchive/{yyyy-MM}, 목차는 _index)
+export interface ArchiveNote {
+    /** yyyy-MM-dd (날짜 없는 옛 노트는 '') */
+    d: string;
+    /** 파일 이름 */
+    t: string;
+    /** 본문 */
+    x: string;
+}
+
+export interface ObsidianArchive {
+    notes: ArchiveNote[];
+    /** 이 날짜(포함)까지 올라와 있다 */
+    until: string;
+}
+
+/**
+ * 보관함 전체를 읽는다. 목차(작음)만 서버에서 받고, 달별 문서는 지문(hash)이 같으면
+ * 기기 캐시를 그대로 쓰고 바뀐 달만 서버에서 받는다. 처음 한 번만 전부(약 2.6MB) 받는다.
+ * 보관함이 아직 없으면 null.
+ */
+export const getObsidianArchive = async (userId: string): Promise<ObsidianArchive | null> => {
+    const col = `users/${userId}/obsidianArchive`;
+    const indexRef = doc(db, col, '_index');
+    let indexSnap;
+    try {
+        indexSnap = await getDoc(indexRef);
+    } catch {
+        indexSnap = await getDocFromCache(indexRef).catch(() => null);
+    }
+    if (!indexSnap || !indexSnap.exists()) return null;
+    const index = indexSnap.data() as { groups?: Record<string, { hash: string }>; until?: string };
+    const entries = Object.entries(index.groups ?? {});
+    const groups = await Promise.all(entries.map(async ([key, { hash }]) => {
+        const ref = doc(db, col, key);
+        const cached = await getDocFromCache(ref).catch(() => null);
+        if (cached?.exists() && cached.data().hash === hash) return (cached.data().notes ?? []) as ArchiveNote[];
+        const fresh = await getDoc(ref).catch(() => cached);
+        return (fresh?.exists() ? fresh.data().notes ?? [] : []) as ArchiveNote[];
+    }));
+    const notes = groups.flat().sort((a, b) => (b.d || '0').localeCompare(a.d || '0'));
+    return { notes, until: index.until ?? '' };
+};
+
 // AI 월간 회고 functions (문서 ID = YYYY-MM)
 const MONTHLY_INSIGHTS_COLLECTION = 'monthlyInsights';
 

@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Search, ArrowRight } from 'lucide-react';
 import type { Entry, SearchResult, NavigationTarget } from '../types/types';
-import { getEntries, getTodos, getExpenses, deleteEntry, updateEntry } from '../services/firestore';
+import { getEntries, getTodos, getExpenses, deleteEntry, updateEntry, getObsidianArchive, type ObsidianArchive } from '../services/firestore';
+import ObsidianArchiveSection from './ObsidianArchiveSection';
 import { extractTags } from '../utils/tagUtils';
 import { useAuth } from './AuthContext';
 import EntryItem from './EntryItem';
@@ -25,6 +26,25 @@ const SearchBar: React.FC<SearchBarProps> = ({ onClose, onNavigate }) => {
     const [results, setResults] = useState<SearchResult[]>([]);
     const [filteredResults, setFilteredResults] = useState<SearchResult[]>([]);
     const { user } = useAuth();
+    // 옛 옵시디언 일간노트 (Serein 이전 기록). 검색창을 열 때 받아 둔다
+    const [archive, setArchive] = useState<ObsidianArchive | null>(null);
+    const [archiveStatus, setArchiveStatus] = useState<'loading' | 'ready' | 'empty' | 'error'>('loading');
+
+    useEffect(() => {
+        if (!user) return;
+        let cancelled = false;
+        getObsidianArchive(user.uid)
+            .then(a => {
+                if (cancelled) return;
+                setArchive(a);
+                setArchiveStatus(a && a.notes.length > 0 ? 'ready' : 'empty');
+            })
+            .catch(e => {
+                console.error('옛 일간노트를 불러오지 못했습니다:', e);
+                if (!cancelled) setArchiveStatus('error');
+            });
+        return () => { cancelled = true; };
+    }, [user]);
 
     useEffect(() => {
         const fetchData = async () => {
@@ -156,7 +176,7 @@ const SearchBar: React.FC<SearchBarProps> = ({ onClose, onNavigate }) => {
                         type="text"
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
-                        placeholder="기록·할일·투두·지출 또는 #태그 검색..."
+                        placeholder="기록·할일·투두·지출·옛 일간노트 또는 #태그 검색..."
                         className="w-full bg-bg-secondary text-text-primary rounded-lg pl-10 pr-4 py-3 focus:outline-none focus:ring-1 focus:ring-accent"
                     />
                 </div>
@@ -203,13 +223,14 @@ const SearchBar: React.FC<SearchBarProps> = ({ onClose, onNavigate }) => {
                     </div>
                 ) : query ? (
                     <div className="text-center text-text-secondary mt-10">
-                        No results found for "{query}"
+                        Serein 기록에는 "{query}"가 없습니다
                     </div>
                 ) : (
                     <div className="text-center text-text-secondary mt-10">
                         Type to search...
                     </div>
                 )}
+                <ObsidianArchiveSection archive={archive} status={archiveStatus} query={query} />
             </div>
         </div>
     );

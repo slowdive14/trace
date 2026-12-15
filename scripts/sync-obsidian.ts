@@ -28,6 +28,7 @@ import {
     DEFAULT_NOTE_PATH, DEFAULT_TEMPLATE_PATH, SECTION_HEADING,
 } from './obsidianNote';
 import { syncToggl } from './sync-toggl';
+import { collectArchiveNotes, groupArchive, isDir, loadArchiveState } from './obsidianArchive';
 import { DEFAULT_NOTE_GROUPS, listGroupNotes, loadState, logicalDateOf, saveState, summarizeNoteStats, updateNoteStats, type NoteGroup } from './noteStats';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -58,6 +59,10 @@ interface Config {
      * 기본: cs = '1.4. CS', writing = '1. 문헌 메모' + '2. 의견'
      */
     noteGroups?: NoteGroup[];
+    /** Serein에서 검색할 옛 일간노트를 이 날짜(포함)까지 올린다. 기본 '2025-11-15' */
+    archiveUntil?: string;
+    /** 일간노트 폴더 (볼트 기준). 기본 '일간노트' */
+    archiveFolder?: string;
 }
 
 function loadConfig(): Config {
@@ -246,6 +251,13 @@ async function main() {
         console.log(await syncToggl(userRef, cfg, { dryRun }));
     }
 
+    // Serein에서 검색할 옛 일간노트 (바뀐 달만 올린다)
+    try {
+        console.log(await syncObsidianArchive(userRef, cfg, dryRun));
+    } catch (e) {
+        console.error('옛 일간노트를 올리지 못했습니다:', e);
+    }
+
     // 원칙용 메모 수. 노트 이름·내용은 올리지 않고 날짜별 개수만 올린다
     try {
         console.log(await syncNoteStats(userRef, cfg, dryRun));
@@ -280,6 +292,39 @@ export async function syncNoteStats(userRef: DocumentReference, cfg: Pick<Config
         updatedAt: new Date(),
     });
     return lines.join('\n');
+}
+
+/**
+ * 옛 일간노트 보관함: users/{uid}/obsidianArchive/{yyyy-MM}에 달별로, _index에 목차(달별 지문)를 둔다.
+ * 앱은 목차를 보고 지문이 바뀐 달만 받는다. 이 PC에도 지난번 지문을 적어 두어 바뀐 달만 올린다.
+ */
+export async function syncObsidianArchive(
+    userRef: DocumentReference,
+    cfg: Pick<Config, 'vaultPath' | 'archiveUntil' | 'archiveFolder'>,
+    dryRun: boolean,
+): Promise<string> {
+    const until = cfg.archiveUntil ?? '2025-11-15';
+    const root = join(cfg.vaultPath, cfg.archiveFolder ?? '일간노트');
+    if (!isDir(root)) return `옛 일간노트: 폴더가 없어 건너뜀 (${root})`;
+    const groups = groupArchive(collectArchiveNotes(root, until));
+    const statePath = join(HERE, 'obsidian-archive.local.json');
+    const prev = loadArchiveState(statePath);
+    const changed = groups.filter(g => prev[g.key] !== g.hash);
+    const removed = Object.keys(prev).filter(k => !groups.some(g => g.key === k));
+    const noteCount = groups.reduce((a, g) => a + g.notes.length, 0);
+    if (dryRun) return `옛 일간노트 (dry-run): ${noteCount}개 · ${groups.length}묶음 중 ${changed.length}묶음 올릴 예정, ${removed.length}묶음 지울 예정`;
+    if (changed.length === 0 && removed.length === 0) return `옛 일간노트: 바뀐 것 없음 (${noteCount}개)`;
+
+    const col = userRef.collection('obsidianArchive');
+    for (const g of changed) {
+        await col.doc(g.key).set({ notes: g.notes, hash: g.hash, updatedAt: new Date() });
+    }
+    for (const k of removed) await col.doc(k).delete();
+    const index: Record<string, { hash: string; count: number }> = {};
+    for (const g of groups) index[g.key] = { hash: g.hash, count: g.notes.length };
+    await col.doc('_index').set({ groups: index, until, updatedAt: new Date() });
+    writeFileSync(statePath, JSON.stringify(Object.fromEntries(groups.map(g => [g.key, g.hash]))));
+    return `옛 일간노트: ${changed.length}묶음 올림, ${removed.length}묶음 지움 (전체 ${noteCount}개)`;
 }
 
 // 직접 실행할 때만 동작 (테스트에서 import할 수 있도록)

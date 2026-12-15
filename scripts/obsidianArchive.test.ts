@@ -1,0 +1,66 @@
+import { describe, it, expect } from 'vitest';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { cleanNote, collectArchiveNotes, groupArchive, noteDateOf, type ArchiveNote } from './obsidianArchive';
+
+describe('파일 이름의 날짜', () => {
+    it('yyyyMMdd로 시작하면 날짜, 아니면 null', () => {
+        expect(noteDateOf('20240416화.md')).toBe('2024-04-16');
+        expect(noteDateOf('20230418 농협 서류.md')).toBe('2023-04-18');
+        expect(noteDateOf('2017.md')).toBeNull();
+        expect(noteDateOf('20241399.md')).toBeNull();
+    });
+});
+
+describe('글만 남기기', () => {
+    it('frontmatter·코드 블록·주석·Serein 섹션을 뺀다', () => {
+        const raw = [
+            '---', 'date: 2024-04-16', '---', '## Journal', '오늘 걸었다.', '',
+            '```dataviewjs', 'dv.table()', '```', '', '', '',
+            '<!-- serein:start -->', '앱 기록', '<!-- serein:end -->',
+            '<!-- 메모 -->', '## 몸/감정 상태', '편안함',
+        ].join('\n');
+        expect(cleanNote(raw)).toBe('## Journal\n오늘 걸었다.\n\n## 몸/감정 상태\n편안함');
+    });
+});
+
+describe('모으기', () => {
+    it('기준일까지의 날짜 노트와 옛 연도 노트만, 카카오톡 대화는 빼고', () => {
+        const root = mkdtempSync(join(tmpdir(), 'archive-'));
+        try {
+            mkdirSync(join(root, '2025년', '11월'), { recursive: true });
+            mkdirSync(join(root, '2022년 이전'));
+            mkdirSync(join(root, '2026년'));
+            writeFileSync(join(root, '2025년', '11월', '20251115토.md'), '기준일 당일');
+            writeFileSync(join(root, '2025년', '11월', '20251116일.md'), '기준일 다음 날');
+            writeFileSync(join(root, '2022년 이전', '2017.md'), '2017년 기록');
+            writeFileSync(join(root, '2022년 이전', '누구 with KakaoTalk Chats.md'), '남의 대화');
+            writeFileSync(join(root, '2026년', '20260101목.md'), '올해');
+            writeFileSync(join(root, '2025년', '11월', '20251101토.md'), '---\na: 1\n---\n');
+            const notes = collectArchiveNotes(root, '2025-11-15');
+            expect(notes.map(n => n.t).sort()).toEqual(['2017', '20251115토']);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+});
+
+describe('달별 묶기', () => {
+    const note = (d: string, x: string): ArchiveNote => ({ d, t: d.replace(/-/g, ''), x });
+
+    it('달별·날짜순, 날짜 없는 노트는 early', () => {
+        const groups = groupArchive([note('2024-05-02', 'b'), note('2024-05-01', 'a'), { d: '', t: '2017', x: 'c' }, note('2023-12-31', 'z')]);
+        expect(groups.map(g => g.key)).toEqual(['2023-12', '2024-05', 'early']);
+        expect(groups[1].notes.map(n => n.d)).toEqual(['2024-05-01', '2024-05-02']);
+    });
+
+    it('크면 나누고, 내용이 같으면 지문도 같다', () => {
+        const big = Array.from({ length: 5 }, (_, i) => note(`2024-06-0${i + 1}`, '가'.repeat(100)));
+        const groups = groupArchive(big, 800);
+        expect(groups.length).toBeGreaterThan(1);
+        expect(groups.map(g => g.key)[1]).toBe('2024-06-2');
+        expect(groups.flatMap(g => g.notes)).toHaveLength(5);
+        expect(groupArchive(big, 800)[0].hash).toBe(groups[0].hash);
+    });
+});
