@@ -145,3 +145,26 @@ export const countConditions = (reviews: DayReview[], dayReasons: Record<string,
 /** 오늘 전까지 days일 (오래된 날부터) */
 export const recentDates = (todayStr: string, days: number): string[] =>
     Array.from({ length: days }, (_, i) => format(addDays(parseISO(todayStr), i - days), 'yyyy-MM-dd'));
+
+export type TodoLine =
+    | { kind: 'heading'; text: string }
+    | { kind: 'item'; text: string; indent: number; state: 'done' | 'open' | 'deferred'; movedTo?: string; extra: boolean };
+
+/** 그날 투두를 읽기 전용으로 보여 줄 줄들 (내부 표식 {eid:…} {moved:…}는 걷어 낸다) */
+export const todoDisplayLines = (content: string): TodoLine[] => {
+    const out: TodoLine[] = [];
+    for (const raw of content.split('\n')) {
+        const h = raw.match(/^#{1,6}\s+(.+)$/);
+        if (h) { out.push({ kind: 'heading', text: h[1].trim() }); continue; }
+        const m = raw.match(/^([\t ]*)- \[([ x>])\] (.+)$/);
+        if (!m) continue;
+        const ws = m[1];
+        const indent = (ws.match(/\t/g) ?? []).length + Math.floor((ws.match(/ /g) ?? []).length / 2);
+        const movedTo = m[3].match(/\{moved:([^}]+)\}/)?.[1];
+        let text = m[3].replace(/\s*\{eid:[^}]+\}/g, '').replace(/\s*\{moved:[^}]+\}/g, '').trim();
+        const extra = text.startsWith('+');
+        if (extra) text = text.replace(/^\+\s*/, '');
+        out.push({ kind: 'item', text, indent, state: m[2] === 'x' ? 'done' : m[2] === '>' ? 'deferred' : 'open', movedTo, extra });
+    }
+    return out;
+};

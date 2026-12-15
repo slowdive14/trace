@@ -3,7 +3,7 @@ import { format, parseISO } from 'date-fns';
 import { ko } from 'date-fns/locale';
 import { useAuth } from './AuthContext';
 import { getMissDays, getMissRecords, saveMissDay, saveMissRecord } from '../services/firestore';
-import { countConditions, CONDITIONS, DAY_REASONS, recentDates, reviewDays, type DayReview } from '../utils/missedDays';
+import { countConditions, CONDITIONS, DAY_REASONS, recentDates, reviewDays, todoDisplayLines, type DayReview } from '../utils/missedDays';
 import { describeGap, MISS_REASONS, type MissRecord } from '../utils/missReasons';
 import { formatMinutes } from '../utils/receipt';
 import { getLogicalDate } from '../utils/dateUtils';
@@ -112,6 +112,7 @@ const MissedDaysSection: React.FC<Props> = ({ todayStr, todos, reflections, entr
                                 review={r}
                                 reasons={dayReasons[r.date] ?? []}
                                 reflection={reflections[r.date]}
+                                todo={todos[r.date] ?? ''}
                                 entries={entries}
                                 onToggleReason={id => toggleDayReason(r.date, id)}
                                 onPickTaskReason={pickTaskReason}
@@ -134,13 +135,16 @@ interface DayProps {
     review: DayReview;
     reasons: string[];
     reflection?: string;
+    /** 그날 투두 본문 */
+    todo: string;
     entries: Entry[];
     misses: MissRecord[];
     onToggleReason: (id: string) => void;
     onPickTaskReason: (m: MissRecord, reason: string) => void;
 }
 
-const MissedDay: React.FC<DayProps> = ({ review: r, reasons, reflection, entries, misses, onToggleReason, onPickTaskReason }) => {
+const MissedDay: React.FC<DayProps> = ({ review: r, reasons, reflection, todo, entries, misses, onToggleReason, onPickTaskReason }) => {
+    const lines = useMemo(() => todoDisplayLines(todo), [todo]);
     const [open, setOpen] = useState(false);
     const dayEntries = useMemo(
         () => (open
@@ -175,6 +179,32 @@ const MissedDay: React.FC<DayProps> = ({ review: r, reasons, reflection, entries
                         </span>
                     ))}
                 </div>
+            )}
+
+            {/* 그날 투두: 무엇을 못 했는지 보여야 이유를 고르기 쉽다 */}
+            {lines.length > 0 && (
+                <ul className="mt-2 rounded-md bg-bg-tertiary/60 px-2.5 py-2 space-y-0.5 text-[12px] leading-snug">
+                    {lines.map((l, i) => l.kind === 'heading'
+                        ? <li key={i} className="pt-1 first:pt-0 text-[10px] font-semibold text-text-secondary">{l.text}</li>
+                        : (
+                            <li key={i} className="flex gap-1.5 break-words" style={{ paddingLeft: `${l.indent * 14}px` }}>
+                                <span className="shrink-0 w-3 text-center" aria-hidden="true">
+                                    {l.state === 'done' ? '✓' : l.state === 'deferred' ? '→' : '○'}
+                                </span>
+                                <span className={l.state === 'done'
+                                    ? 'text-text-secondary/60 line-through'
+                                    : l.state === 'deferred' ? 'text-text-secondary' : 'text-text-primary'}>
+                                    {l.extra && <span className="mr-1 text-[10px] text-accent">추가</span>}
+                                    {l.text}
+                                    {l.state === 'deferred' && (
+                                        <span className="ml-1 text-[10px]">
+                                            ({l.movedTo === 'backlog' ? '대기 목록으로' : l.movedTo ? `${Number(l.movedTo.slice(5, 7))}/${Number(l.movedTo.slice(8))}로` : ''} 미룸)
+                                        </span>
+                                    )}
+                                </span>
+                            </li>
+                        ))}
+                </ul>
             )}
 
             {overran.length > 0 && (

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { countConditions, recentDates, reviewDays, type ReviewMiss } from './missedDays';
+import { countConditions, recentDates, reviewDays, todoDisplayLines, type ReviewMiss } from './missedDays';
 
 const at = (s: string) => new Date(s);
 
@@ -54,5 +54,18 @@ describe('못 지킨 날의 조건', () => {
 describe('최근 날짜', () => {
     it('오늘 전까지 오래된 날부터', () => {
         expect(recentDates('2026-12-15', 3)).toEqual(['2026-12-12', '2026-12-13', '2026-12-14']);
+    });
+});
+
+describe('그날 투두 보여 주기', () => {
+    it('제목·끝낸 일·못 한 일·미룬 일, 내부 표식은 뺀다', () => {
+        const content = '## 공부\n- [x] 자료구조 (60m) {eid:abc}\n\t- [ ] 연습문제\n- [>] 정리 {moved:2026-12-16}\n- [ ] + 산책\n그냥 메모';
+        expect(todoDisplayLines(content)).toEqual([
+            { kind: 'heading', text: '공부' },
+            { kind: 'item', text: '자료구조 (60m)', indent: 0, state: 'done', movedTo: undefined, extra: false },
+            { kind: 'item', text: '연습문제', indent: 1, state: 'open', movedTo: undefined, extra: false },
+            { kind: 'item', text: '정리', indent: 0, state: 'deferred', movedTo: '2026-12-16', extra: false },
+            { kind: 'item', text: '산책', indent: 0, state: 'open', movedTo: undefined, extra: true },
+        ]);
     });
 });
