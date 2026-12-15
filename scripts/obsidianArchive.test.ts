@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { cleanNote, collectArchiveNotes, diaryNotes, extractDiaryRecords, groupArchive, noteDateOf, type ArchiveNote } from './obsidianArchive';
+import { cleanNote, collectArchiveNotes, diaryNotes, extractDiaryRecords, groupArchive, noteDateOf, splitKakaoByDate, type ArchiveNote } from './obsidianArchive';
 
 describe('파일 이름의 날짜', () => {
     it('yyyyMMdd로 시작하면 날짜, 아니면 null', () => {
@@ -26,7 +26,7 @@ describe('글만 남기기', () => {
 });
 
 describe('모으기', () => {
-    it('기준일까지의 날짜 노트와 옛 연도 노트만, 카카오톡 대화는 빼고', () => {
+    it('기준일까지의 날짜 노트와 옛 연도 노트, 카카오톡 대화는 날짜별로', () => {
         const root = mkdtempSync(join(tmpdir(), 'archive-'));
         try {
             mkdirSync(join(root, '2025년', '11월'), { recursive: true });
@@ -35,11 +35,12 @@ describe('모으기', () => {
             writeFileSync(join(root, '2025년', '11월', '20251115토.md'), '기준일 당일');
             writeFileSync(join(root, '2025년', '11월', '20251116일.md'), '기준일 다음 날');
             writeFileSync(join(root, '2022년 이전', '2017.md'), '2017년 기록');
-            writeFileSync(join(root, '2022년 이전', '누구 with KakaoTalk Chats.md'), '남의 대화');
+            writeFileSync(join(root, '2022년 이전', '나 with KakaoTalk Chats 2022.md'), '나 with KakaoTalk Chats\nDate Saved : x\n\n--------------- 2022년 8월 30일 화요일 ---------------\n[나] [오전 8:11] 할 일 메모\n');
             writeFileSync(join(root, '2026년', '20260101목.md'), '올해');
             writeFileSync(join(root, '2025년', '11월', '20251101토.md'), '---\na: 1\n---\n');
             const notes = collectArchiveNotes(root, '2025-11-15');
-            expect(notes.map(n => n.t).sort()).toEqual(['2017', '20251115토']);
+            expect(notes.map(n => n.t).sort()).toEqual(['2017', '20251115토', '나 · 카카오톡']);
+            expect(notes.find(n => n.t === '나 · 카카오톡')).toEqual({ d: '2022-08-30', t: '나 · 카카오톡', x: '[나] [오전 8:11] 할 일 메모' });
         } finally {
             rmSync(root, { recursive: true, force: true });
         }
@@ -86,6 +87,18 @@ describe('한 줄 일기 내보내기 풀기', () => {
         expect(notes).toEqual([
             { d: '2018-06-21', t: '2018 · 한 줄 일기', x: '내향성에 관한 글 올림.' },
             { d: '2018-07-02', t: '2018 · 한 줄 일기', x: '월례조회 "제비" 뽑기 {당첨}됨.\n\n저녁엔 산책.' },
+        ]);
+    });
+});
+
+describe('카카오톡 대화 나누기', () => {
+    it('날짜 구분선마다 노트 하나, 구분선 앞 머리말은 버린다', () => {
+        const raw = ['방 이름', 'Date Saved : 2023', '',
+            '--------------- 2022년 8월 30일 화요일 ---------------', '[나] [오전 8:11] 첫 메시지', '[나] [오후 6:06] 둘째',
+            '--------------- 2022년 9월 1일 목요일 -------------', '[나] [오전 9:00] 셋째', ''].join('\n');
+        expect(splitKakaoByDate(raw, '나 · 카카오톡')).toEqual([
+            { d: '2022-08-30', t: '나 · 카카오톡', x: '[나] [오전 8:11] 첫 메시지\n[나] [오후 6:06] 둘째' },
+            { d: '2022-09-01', t: '나 · 카카오톡', x: '[나] [오전 9:00] 셋째' },
         ]);
     });
 });

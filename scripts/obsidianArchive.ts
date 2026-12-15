@@ -108,8 +108,33 @@ export const diaryNotes = (records: DiaryRecord[], source: string): ArchiveNote[
     });
 };
 
-/** 다른 사람과의 대화 내보내기처럼 올리지 않을 파일 */
-const EXCLUDE = /kakaotalk|카카오톡/i;
+/** 카카오톡 대화 내보내기 파일 */
+const KAKAO = /kakaotalk|카카오톡/i;
+const KAKAO_DAY = /^-+\s*(\d{4})년 (\d{1,2})월 (\d{1,2})일 \S*요일\s*-+\s*$/;
+
+/**
+ * 카카오톡 대화 내보내기를 '--- 2022년 8월 30일 화요일 ---' 구분선 기준으로 날짜별 노트로 나눈다.
+ * 첫 구분선 앞(대화방 이름·저장 시각)은 버린다.
+ */
+export const splitKakaoByDate = (text: string, title: string): ArchiveNote[] => {
+    const notes: ArchiveNote[] = [];
+    let current: { d: string; lines: string[] } | null = null;
+    const flush = () => {
+        const x = current?.lines.join('\n').trim();
+        if (current && x) notes.push({ d: current.d, t: title, x });
+    };
+    for (const line of text.split('\n')) {
+        const m = line.match(KAKAO_DAY);
+        if (m) {
+            flush();
+            current = { d: `${m[1]}-${m[2].padStart(2, '0')}-${m[3].padStart(2, '0')}`, lines: [] };
+        } else if (current) {
+            current.lines.push(line);
+        }
+    }
+    flush();
+    return notes;
+};
 
 /** 볼트의 일간노트 폴더에서 기준일(until, 포함)까지의 노트를 모은다 */
 export const collectArchiveNotes = (dailyRoot: string, until: string): ArchiveNote[] => {
@@ -120,7 +145,13 @@ export const collectArchiveNotes = (dailyRoot: string, until: string): ArchiveNo
             if (name.startsWith('.')) continue;
             const full = join(dir, ent.name);
             if (ent.isDirectory()) { walk(full, early); continue; }
-            if (!name.endsWith('.md') || EXCLUDE.test(name)) continue;
+            if (!name.endsWith('.md')) continue;
+            if (KAKAO.test(name)) {
+                // '누구 with KakaoTalk Chats 2022.08.30-…' → '누구 · 카카오톡'
+                const who = name.split(/ with /i)[0];
+                out.push(...splitKakaoByDate(cleanNote(readFileSync(full, 'utf8')), `${who} · 카카오톡`).filter(n => n.d <= until));
+                continue;
+            }
             const d = noteDateOf(name);
             if (d ? d > until : !early) continue;
             const title = name.replace(/\.md$/, '');
