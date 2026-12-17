@@ -7,7 +7,9 @@ import { withTimeout } from '../utils/imageResize';
 import { useAuth } from './AuthContext';
 import { format, isSameDay } from 'date-fns';
 import { searchEmotions, type EmotionTag } from '../utils/emotionTags';
-import { recordEmotionUse } from '../utils/emotionUsage';
+import { getQuickEmotions, recordEmotionUse } from '../utils/emotionUsage';
+import { findEmotionByTag as findEmotion, getEmotionName as emotionName } from '../utils/emotionTags';
+import { moodChoices, withMoods } from '../utils/moodInput';
 import EmotionPickerModal from './EmotionPickerModal';
 import DateField from './DateField';
 import { extractSleepRecords, getIdealSleepSchedule } from '../utils/sleepUtils';
@@ -17,8 +19,8 @@ interface InputBarProps {
     activeCategory?: 'action' | 'thought' | 'chore' | 'book';
     collectionName?: string;
     entries?: Entry[];
-    /** 일상 탭의 '기분' 버튼 — 감정을 고르고 한 줄 메모와 함께 바로 남기는 창을 연다 */
-    onQuickEmotion?: () => void;
+    /** 일상 탭의 '기분' 버튼: 입력창 위에 감정 칩 줄을 펼쳐 여러 개 고르고, 메모와 함께 보낸다 */
+    quickMood?: boolean;
 }
 
 /** 입력창 위 빠른 버튼 (잠자기·기상·낮잠·기분, 태그). 색은 아이콘에만 둬서 줄이 시끄럽지 않게 한다 */
@@ -53,13 +55,24 @@ const saveDraft = (key: string, content: string, date: Date | null) => {
     } catch { /* 저장소를 못 쓰면 이번 화면에서만 유지 */ }
 };
 
-const InputBar: React.FC<InputBarProps> = ({ activeCategory = 'action', collectionName = 'entries', entries = [], onQuickEmotion }) => {
+const InputBar: React.FC<InputBarProps> = ({ activeCategory = 'action', collectionName = 'entries', entries = [], quickMood = false }) => {
     // 쓰던 글은 기기에 바로바로 남겨 둔다. 다른 탭에 다녀오는 사이 페이지가 새로 고쳐지거나
     // (앱 업데이트 반영, 브라우저 탭 절전) 입력창이 다시 만들어져도 글과 고른 날짜가 돌아온다.
     const draftKey = `inputDraft:${collectionName}:${activeCategory}`;
     const [initialDraft] = useState(() => loadDraft(draftKey));
     const [content, setContent] = useState(initialDraft?.content ?? '');
     const [isExpanded, setIsExpanded] = useState(false);
+    // 기분 칩 줄 (일상 탭): 펼침 여부, 고른 감정, '더 보기'로 연 고르기 창
+    const [moodOpen, setMoodOpen] = useState(false);
+    const [moods, setMoods] = useState<string[]>([]);
+    const [moodPickerOpen, setMoodPickerOpen] = useState(false);
+    const [quickMoodTags, setQuickMoodTags] = useState<string[]>([]);
+    const openMoodRow = () => {
+        // 펼칠 때마다 자주·최근 쓴 감정을 다시 읽는다 (렌더 중에는 저장소를 읽지 않는다)
+        if (!moodOpen) setQuickMoodTags(getQuickEmotions(8).map(e => e.tag));
+        setMoodOpen(o => !o);
+    };
+    const toggleMood = (tag: string) => setMoods(prev => (prev.includes(tag) ? prev.filter(t => t !== tag) : [...prev, tag]));
     // Use null to represent "Now/Today". This prevents stale timestamps when the app is left open.
     const [selectedDate, setSelectedDate] = useState<Date | null>(initialDraft?.date ?? null);
     useEffect(() => {
@@ -347,9 +360,11 @@ const InputBar: React.FC<InputBarProps> = ({ activeCategory = 'action', collecti
     };
 
     const handleSubmit = async () => {
-        if ((!content.trim() && pendingPhotos.length === 0) || !user || uploading) return;
+        // 고른 기분은 메모 끝에 태그로 붙인다 (메모 없이 기분만 보내도 된다)
+        const finalContent = withMoods(content, moods);
+        if ((!finalContent.trim() && pendingPhotos.length === 0) || !user || uploading) return;
 
-        const tags = extractTags(content);
+        const tags = extractTags(finalContent);
         const category = activeCategory;
 
         try {
@@ -417,7 +432,7 @@ const InputBar: React.FC<InputBarProps> = ({ activeCategory = 'action', collecti
                 setUploadProgress({ done: total, total, fraction: 1 });
             }
 
-            await addEntry(user.uid, content, tags, category, dateToUse, collectionName, isPinned, photos);
+            await addEntry(user.uid, finalContent, tags, category, dateToUse, collectionName, isPinned, photos);
 
             pendingPhotos.forEach((p) => URL.revokeObjectURL(p.preview));
             uploadedRef.current.clear();
@@ -426,6 +441,9 @@ const InputBar: React.FC<InputBarProps> = ({ activeCategory = 'action', collecti
             setIsExpanded(false);
             setSelectedDate(null); // Reset to "Now"
             setShowAutocomplete(false);
+            moods.forEach(recordEmotionUse);
+            setMoods([]);
+            setMoodOpen(false);
         } catch (error) {
             console.error("Failed to add entry:", error);
             // Firebase 오류 코드까지 보여준다. 코드가 있으면 원인(권한·용량·회선)을
@@ -572,16 +590,18 @@ const InputBar: React.FC<InputBarProps> = ({ activeCategory = 'action', collecti
                     >
                         <CloudMoon size={14} className="text-slate-400" /> 낮잠
                     </button>
-                    {onQuickEmotion && (
+                    {quickMood && (
                         <button
                             type="button"
-                            onClick={onQuickEmotion}
-                            className={chip}
-                            title="지금 기분을 한 줄 메모와 함께 남기기"
-                            aria-label="기분 기록"
+                            onClick={openMoodRow}
+                            className={`${chip} ${moodOpen || moods.length ? 'ring-1 ring-yellow-400/60' : ''}`}
+                            title="기분 칩 펼치기: 여러 개 골라 메모와 함께 보내요"
+                            aria-label="기분 고르기"
+                            aria-expanded={moodOpen}
                         >
                             {/* 좁은 화면은 예전 떠 있던 버튼과 같은 노란 얼굴만 둔다 */}
                             <Smile size={14} className="text-yellow-400" />{docked && ' 기분'}
+                            {moods.length > 0 && <span className="text-[10px] text-yellow-300 tabular-nums">{moods.length}</span>}
                         </button>
                     )}
                     {/* 넓은 화면: 적정 시각은 정보일 뿐이라 버튼과 구분되게 오른쪽 끝에 글자로만 둔다 */}
@@ -757,6 +777,36 @@ const InputBar: React.FC<InputBarProps> = ({ activeCategory = 'action', collecti
                     )}
                     {uploadError && <div className="text-xs text-red-300 bg-red-500/10 border border-red-500/20 rounded-lg px-2.5 py-1.5 break-words">{uploadError}</div>}
 
+                    {/* 기분 칩 줄: 누른 감정은 보낼 때 메모 끝에 태그로 붙는다 */}
+                    {quickMood && moodOpen && (
+                        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="기분 고르기">
+                            {moodChoices(quickMoodTags, moods).map(tag => {
+                                const on = moods.includes(tag);
+                                return (
+                                    <button
+                                        key={tag}
+                                        type="button"
+                                        onClick={() => toggleMood(tag)}
+                                        aria-pressed={on}
+                                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs border transition-colors ${on
+                                            ? 'bg-yellow-400/20 border-yellow-400/70 text-text-primary'
+                                            : 'bg-bg-tertiary/60 border-transparent text-text-secondary hover:text-text-primary'}`}
+                                    >
+                                        <span aria-hidden="true">{findEmotion(tag)?.emoji ?? '🏷️'}</span>
+                                        <span>{emotionName(tag)}</span>
+                                    </button>
+                                );
+                            })}
+                            <button
+                                type="button"
+                                onClick={() => setMoodPickerOpen(true)}
+                                className="px-2.5 py-1 rounded-full text-xs text-text-secondary border border-dashed border-text-secondary/40 hover:text-text-primary"
+                            >
+                                더 보기
+                            </button>
+                        </div>
+                    )}
+
                     <div
                         className={`flex gap-2 flex-1 ${isExpanded ? 'items-stretch' : 'items-end'}`}
                         onDrop={handleDrop}
@@ -773,13 +823,13 @@ const InputBar: React.FC<InputBarProps> = ({ activeCategory = 'action', collecti
                                     const cursorPos = textareaRef.current?.selectionStart || 0;
                                     updateAutocomplete(content, cursorPos);
                                 }}
-                                placeholder={activeCategory === 'book' ? '책 내용을 기록하세요... (#읽을책)' : '#감정/ 입력하면 자동완성'}
+                                placeholder={activeCategory === 'book' ? '책 내용을 기록하세요... (#읽을책)' : quickMood && moodOpen ? '무슨 일이 있었나요? (비워 둬도 돼요)' : '#감정/ 입력하면 자동완성'}
                                 className={`w-full bg-bg-tertiary text-text-primary rounded-lg p-3 resize-none focus:outline-none focus:ring-1 focus:ring-accent min-h-[44px] overflow-y-auto ${isExpanded ? 'h-full max-h-full' : 'max-h-24'}`}
                                 rows={1}
                             />
                         </div>
                         {/* 일상 탭은 위 줄의 '기분' 버튼이 같은 일을 하므로 겹치지 않게 뺀다 (#감정/ 자동완성은 그대로) */}
-                        {!(activeCategory === 'action' && onQuickEmotion) && (
+                        {!(activeCategory === 'action' && quickMood) && (
                             <button
                                 onClick={() => setShowEmotionModal(true)}
                                 className="p-2 text-yellow-500 hover:text-yellow-400 transition-colors"
@@ -822,7 +872,7 @@ const InputBar: React.FC<InputBarProps> = ({ activeCategory = 'action', collecti
                             /* 준비가 끝나기 전에 보내면 파일을 다시 읽어야 해서,
                                그 사이 접근 권한이 풀린 경우 또 실패한다 */
                             disabled={
-                                (!content.trim() && pendingPhotos.length === 0)
+                                (!content.trim() && pendingPhotos.length === 0 && moods.length === 0)
                                 || uploading
                                 || pendingPhotos.some(p => !p.ready && !p.error)
                             }
@@ -877,6 +927,19 @@ const InputBar: React.FC<InputBarProps> = ({ activeCategory = 'action', collecti
                         </div>
                     </div>
                 </div>
+            )}
+
+            {/* 기분 칩 '더 보기': 고른 감정은 칩 줄에 더한다 */}
+            {quickMood && (
+                <EmotionPickerModal
+                    isOpen={moodPickerOpen}
+                    onClose={() => setMoodPickerOpen(false)}
+                    onSelect={(tag) => {
+                        setMoods(prev => (prev.includes(tag) ? prev : [...prev, tag]));
+                        setMoodPickerOpen(false);
+                    }}
+                    title="기분 더 고르기"
+                />
             )}
 
             {/* 감정 선택 모달 */}
