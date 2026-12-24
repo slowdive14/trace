@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useState } from 'react';
 import { type User, onAuthStateChanged, signInWithPopup, signOut as firebaseSignOut } from 'firebase/auth';
 import { clearIndexedDbPersistence, terminate } from 'firebase/firestore';
 import { auth, db, googleProvider } from '../services/firebase';
+import { startTodoSync, todoSync } from '../services/liveTodo';
 
 interface AuthContextType {
     user: User | null;
@@ -25,6 +26,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return () => unsubscribe();
     }, []);
 
+    useEffect(() => (user ? startTodoSync(user.uid) : undefined), [user]);
+
     const signInWithGoogle = async () => {
         try {
             await signInWithPopup(auth, googleProvider);
@@ -40,6 +43,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
      * Gemini 키(localStorage)도 같이 지운다.
      */
     const signOut = async () => {
+        // 아직 서버에 못 보낸 투두가 있으면 먼저 보낸다 (아래에서 기기 저장소를 비우므로)
+        const mine = user ? `${user.uid}|` : '';
+        if (user && todoSync.pendingKeys(mine).length > 0) {
+            await Promise.race([todoSync.flushAll(mine), new Promise(r => setTimeout(r, 5000))]);
+            if (todoSync.pendingKeys(mine).length > 0
+                && !window.confirm('아직 서버에 저장하지 못한 투두가 있어요. 지금 로그아웃하면 사라져요. 그래도 로그아웃할까요?')) return;
+        }
         try {
             await firebaseSignOut(auth);
         } catch (error) {

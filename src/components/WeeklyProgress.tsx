@@ -4,6 +4,7 @@ import { ko } from 'date-fns/locale';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useAuth } from './AuthContext';
 import { getTodos } from '../services/firestore';
+import { RESUME_EVENT } from '../services/resume';
 import { parseTodos, calculateWeightedSummary } from '../utils/todoUtils';
 import { getLogicalDate } from '../utils/dateUtils';
 import type { Todo } from '../types/types';
@@ -38,15 +39,9 @@ export const WeeklyProgress: React.FC<WeeklyProgressProps> = ({ collectionName =
     const weekEnd = useMemo(() => endOfWeek(weekStart, { weekStartsOn: 1 }), [weekStart]);
 
     useEffect(() => {
-        const reload = () => {
-            if (document.visibilityState === 'visible') setReloadKey(k => k + 1);
-        };
-        document.addEventListener('visibilitychange', reload);
-        window.addEventListener('focus', reload);
-        return () => {
-            document.removeEventListener('visibilitychange', reload);
-            window.removeEventListener('focus', reload);
-        };
+        const reload = () => setReloadKey(k => k + 1);
+        window.addEventListener(RESUME_EVENT, reload);
+        return () => window.removeEventListener(RESUME_EVENT, reload);
     }, []);
 
     useEffect(() => {

@@ -290,7 +290,7 @@ users/{userId}/
 - `deleteExpense(userId, expenseId)` - 지출 삭제
 
 **Todo 관련**:
-- `saveTodo(userId, date, content, collectionName?)` - 투두 저장/업데이트
+- 투두·대기 목록 저장은 `todoSync.queue(key, { base, mine })` (services/liveTodo.ts): 서버 최신본과 항목 단위로 합쳐 저장한다. 문서를 통째로 덮어쓰지 말 것
 - `getTodo(userId, date, collectionName?)` - 특정 날짜 투두 조회
 - `getTodos(userId, startDate, endDate, collectionName?)` - 기간별 투두 조회
 - `saveTemplate(userId, content, collectionName?)` - 투두 템플릿 저장

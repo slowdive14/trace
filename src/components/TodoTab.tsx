@@ -1,10 +1,14 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useAuth } from './AuthContext';
 import {
-    saveTodo, getTodo, getTodoFromCache, getTodos, getTodosFromCache, getAllTodos, saveTemplate, getTemplate, addEntry, deleteEntry,
-    getBacklog, saveBacklog, getRecurringTodos, getTogglSummary, saveTodoBedtime,
+    getTodo, getTodoFromCache, getTodos, getTodosFromCache, getAllTodos, saveTemplate, getTemplate, addEntry, deleteEntry,
+    getBacklog, getRecurringTodos, getTogglSummary, saveTodoBedtime,
     getMissRecords, saveMissRecord,
 } from '../services/firestore';
+import { todoBackend, todoKey, todoSync, watchTodo } from '../services/liveTodo';
+import { whenConnected } from '../services/resume';
+import { LiveTodo } from '../utils/todoSync';
+import { mergeTodo } from '../utils/todoMerge';
 import {
     buildEstimator, collectAppSamples, describeEstimate, formatEstimate,
     type TaskEstimate, type TogglRow,
@@ -580,6 +584,12 @@ const TodoTab: React.FC<TodoTabProps> = ({
     const [allTodosLoaded, setAllTodosLoaded] = useState(false);
     const [isSaving, setIsSaving] = useState(false);
     const [lastSaved, setLastSaved] = useState<Date | null>(null);
+    /** 기기에는 적어 뒀지만 아직 서버에 못 보낸 변경이 있는지 (오프라인) */
+    const [waitingSync, setWaitingSync] = useState(false);
+    /** 지금 편집 중인 날의 투두: 저장할 때 다른 기기의 변경과 합치고, 바뀌면 화면에 반영한다 */
+    const liveRef = useRef<LiveTodo | null>(null);
+    const liveBacklogRef = useRef<LiveTodo | null>(null);
+    const draggingRef = useRef(false);
     const [currentLogicalDay, setCurrentLogicalDay] = useState(format(getLogicalDate(), 'yyyy-MM-dd'));
     const [selectedDate, setSelectedDate] = useState<Date>(getLogicalDate());
     const [timePopup, setTimePopup] = useState<{
@@ -665,6 +675,32 @@ const TodoTab: React.FC<TodoTabProps> = ({
         pendingSaveRef.current = null;
         pending?.();
     }, []);
+    /** 다른 기기의 변경을 화면에 넣는다. 줄이 밀렸을 수 있어 열어 둔 입력칸·확인 버튼도 같은 항목을 따라가게 한다 */
+    const showMerged = useCallback((next: string) => {
+        const before = contentRef.current.split('\n');
+        const after = next.split('\n');
+        const follow = (i: number | null): number | null => {
+            if (i === null || before[i] === undefined) return null;
+            const found = findTodoLine(after, i, before[i]);
+            return found === -1 ? null : found;
+        };
+        setDeletingLineIndex(follow);
+        setSubAddingIndex(follow);
+        setMoveIndex(follow);
+        setInlineEditIndex(follow);
+        // 글로 편집하는 중이면 커서가 끝으로 튀지 않게 쓰던 줄에 둔다
+        const area = textareaRef.current;
+        if (area && document.activeElement === area) {
+            const head = area.value.slice(0, area.selectionStart).split('\n');
+            const line = head.length - 1;
+            const col = head[line].length;
+            const moved = follow(line) ?? Math.min(line, after.length - 1);
+            const pos = after.slice(0, moved).reduce((n, l) => n + l.length + 1, 0) + Math.min(col, after[moved].length);
+            requestAnimationFrame(() => area.setSelectionRange(pos, pos));
+        }
+        contentRef.current = next;
+        setContent(next);
+    }, []);
     const subAddInputRef = useRef<HTMLInputElement>(null);
     const inlineEditRef = useRef<HTMLInputElement>(null);
     const historyEditRef = useRef<HTMLInputElement>(null);
@@ -736,11 +772,27 @@ const TodoTab: React.FC<TodoTabProps> = ({
     useEffect(() => {
         if (!user) return;
         let cancelled = false;
-        backlogLoadRef.current = getBacklog(user.uid, collectionName)
+        const key = todoKey(user.uid, collectionName, 'backlog');
+        const show = (text: string) => {
+            const items = parseBacklog(text);
+            backlogRef.current = items;
+            setBacklog(items);
+            setBacklogDueIndex(null);
+        };
+        const live = new LiveTodo(todoSync, todoBackend, key, '', {
+            get: () => formatBacklog(backlogRef.current),
+            set: show,
+            busy: () => false,
+        });
+        liveBacklogRef.current = live;
+        let unwatch = () => { };
+        backlogLoadRef.current = whenConnected()
+            .then(() => getBacklog(user.uid, collectionName))
             .then(text => {
-                const items = parseBacklog(text);
-                if (!cancelled) { backlogRef.current = items; setBacklog(items); }
-                return items;
+                if (cancelled) return backlogRef.current;
+                live.reset(formatBacklog(parseBacklog(todoSync.overlay(key, text))));
+                unwatch = watchTodo(key, d => live.onServer(formatBacklog(parseBacklog(d.content)), d.rev));
+                return backlogRef.current;
             })
             .catch(e => { console.error('대기 목록을 불러오지 못했습니다:', e); return backlogRef.current; });
         repeatsLoadRef.current = getRecurringTodos(user.uid)
@@ -750,14 +802,17 @@ const TodoTab: React.FC<TodoTabProps> = ({
             })
             // 실패해도 내용은 불러와야 한다 (반복 일정만 못 들어갈 뿐)
             .catch(e => { console.error('반복 일정을 불러오지 못했습니다:', e); return repeatsRef.current; });
-        return () => { cancelled = true; };
+        return () => { cancelled = true; unwatch(); live.close(); };
     }, [user, collectionName]);
 
     // Load content based on view mode
     useEffect(() => {
         let cancelled = false;
+        let unwatch = () => { };
+        let live: LiveTodo | null = null;
         const loadContent = async () => {
             if (!user) return;
+            const key = todoKey(user.uid, collectionName, format(selectedDate, 'yyyy-MM-dd'));
 
             try {
                 if (viewMode === 'edit' || viewMode === 'matrix') {
@@ -765,17 +820,25 @@ const TodoTab: React.FC<TodoTabProps> = ({
                     //    여기서는 보여 주기만 하고 루틴 채우기·저장은 서버 응답을 받은 뒤에 한다.
                     const cached = await getTodoFromCache(user.uid, selectedDate, collectionName);
                     if (cancelled) return;
-                    let shownFromCache: string | null = null;
+                    // 서버에 아직 못 보낸 변경이 있으면 얹어서 보여 준다
+                    const shown = todoSync.overlay(key, cached ? cached.content ?? '' : null);
+                    contentRef.current = shown;
+                    setContent(shown);
                     if (cached) {
-                        shownFromCache = cached.content ?? '';
-                        contentRef.current = shownFromCache;
-                        setContent(shownFromCache);
                         setLastSaved(cached.updatedAt || null);
                         setPlannedBedtime(cached.plannedBedtime ?? null);
                     }
+                    live = new LiveTodo(todoSync, todoBackend, key, shown, {
+                        get: () => contentRef.current,
+                        set: showMerged,
+                        busy: () => pendingSaveRef.current !== null || draggingRef.current,
+                    });
+                    liveRef.current = live;
+                    setWaitingSync(todoSync.hasPending(key));
 
                     // 2) 서버 요청은 한꺼번에 보낸다 (예전에는 대기 목록·반복 일정 → 그날 투두 → 템플릿 순서로 기다렸다)
                     const needTemplate = isToday && cached?.templateFilled !== true;
+                    await whenConnected();
                     const [todo, , , prefetchedTemplate] = await Promise.all([
                         getTodo(user.uid, selectedDate, collectionName),
                         backlogLoadRef.current,
@@ -784,11 +847,10 @@ const TodoTab: React.FC<TodoTabProps> = ({
                     ]);
                     if (cancelled) return;
 
-                    // 캐시본을 보여 준 사이에 사용자가 고쳤으면, 그 내용이 곧 저장되므로 덮어쓰지 않는다
-                    // (루틴 채우기는 다음에 열 때 한다: templateFilled가 그대로 남는다)
-                    if (shownFromCache !== null && contentRef.current !== shownFromCache) return;
-
-                    let loaded = todo?.content ?? '';
+                    // 캐시본을 보여 준 사이에 고친 것은 먼저 저장에 넘기고, 서버 내용에 얹는다
+                    flushPendingSave();
+                    let loaded = todoSync.overlay(key, todo ? todo.content ?? '' : null);
+                    live.reset(loaded);
                     if (todo) setLastSaved(todo.updatedAt || new Date());
                     setPlannedBedtime(todo?.plannedBedtime ?? null);
 
@@ -848,11 +910,10 @@ const TodoTab: React.FC<TodoTabProps> = ({
                     // 넣었다는 사실을 날짜 문서에 남긴다. 지워도 다시 들어오지 않게 한다.
                     const markChanged = templateFilled !== (todo?.templateFilled ?? false);
                     if (notes.length > 0 || markChanged) {
-                        await saveTodo(
-                            user.uid, selectedDate, loaded, collectionName,
-                            due.length > 0 ? [...applied, ...due.map(r => r.id)] : undefined,
+                        await live.save(loaded, {
                             templateFilled,
-                        );
+                            ...(due.length > 0 ? { appliedRepeats: due.map(r => r.id) } : {}),
+                        });
                     }
                     if (moved.length > 0) {
                         await persistBacklog(backlogRef.current.filter(item => !moved.includes(item)));
@@ -868,11 +929,34 @@ const TodoTab: React.FC<TodoTabProps> = ({
             } catch (error) {
                 console.error("Failed to load content:", error);
             }
+            // 이 날을 보고 있는 동안 다른 기기에서 고치면 바로 받는다 (처음 읽기에 실패했어도 연결되면 맞춰진다)
+            const opened = live;
+            if (cancelled || !opened) return;
+            unwatch = watchTodo(key, d => {
+                opened.onServer(d.content, d.rev);
+                setPlannedBedtime(d.plannedBedtime ?? null);
+            });
         };
         loadContent();
-        // 날짜를 빨리 넘기면 앞서 출발한 불러오기가 늦게 도착해 다른 날 내용을 덮을 수 있어 막는다
-        return () => { cancelled = true; };
-    }, [user, collectionName, viewMode, currentLogicalDay, selectedDate]);
+        return () => {
+            // 기다리던 저장은 버리지 않고 이 날로 보낸다
+            flushPendingSave();
+            // 날짜를 빨리 넘기면 앞서 출발한 불러오기가 늦게 도착해 다른 날 내용을 덮을 수 있어 막는다
+            cancelled = true;
+            unwatch();
+            live?.close();
+            if (liveRef.current === live) liveRef.current = null;
+        };
+    }, [user, collectionName, viewMode, currentLogicalDay, selectedDate, flushPendingSave, showMerged]);
+
+    // 못 보냈던 변경이 뒤늦게 저장되면 표시를 지운다
+    useEffect(() => {
+        if (!user || !waitingSync) return;
+        return todoSync.onCommitted(todoKey(user.uid, collectionName, format(selectedDate, 'yyyy-MM-dd')), () => {
+            setWaitingSync(false);
+            setLastSaved(new Date());
+        });
+    }, [user, collectionName, selectedDate, waitingSync]);
 
     // 안내는 잠깐만 띄운다
     useEffect(() => {
@@ -894,11 +978,12 @@ const TodoTab: React.FC<TodoTabProps> = ({
                 const endDate = endOfDay(logicalToday);
                 const startDate = startOfDay(subDays(logicalToday, 29));
                 // 기기 캐시로 먼저 채우고(통계·히스토리가 바로 보이게), 서버 응답으로 맞춘다
+                const withPending = (list: Todo[]) => list.map(t => ({ ...t, content: todoSync.overlay(todoKey(user.uid, collectionName, t.id), t.content ?? '') }));
                 const cached = await getTodosFromCache(user.uid, startDate, endDate, collectionName);
                 if (cancelled) return;
-                if (cached) setHistoryTodos(prev => (prev.length === 0 ? cached : prev));
+                if (cached) setHistoryTodos(prev => (prev.length === 0 ? withPending(cached) : prev));
                 const todos = await getTodos(user.uid, startDate, endDate, collectionName);
-                if (!cancelled) setHistoryTodos(todos);
+                if (!cancelled) setHistoryTodos(withPending(todos));
             } catch (error) {
                 console.error("Failed to load history:", error);
             }
@@ -1185,11 +1270,14 @@ const TodoTab: React.FC<TodoTabProps> = ({
         return calculateStreak(rates, todayStr);
     }, [pastRatesByDate, content, currentLogicalDay]);
 
-    const persistContent = useCallback(async (newContent: string) => {
+    const persistContent = useCallback(async (newContent: string, live: LiveTodo | null) => {
         if (!user) return;
         try {
             if (viewMode === 'edit' || viewMode === 'matrix') {
-                await saveTodo(user.uid, selectedDate, newContent, collectionName);
+                if (!live) return;
+                const synced = await live.save(newContent);
+                if (liveRef.current === live) setWaitingSync(!synced);
+                if (!synced) return;
             } else if (viewMode === 'template') {
                 // Save as template
                 await saveTemplate(user.uid, newContent, collectionName);
@@ -1200,7 +1288,7 @@ const TodoTab: React.FC<TodoTabProps> = ({
         } finally {
             setIsSaving(false);
         }
-    }, [user, collectionName, viewMode, selectedDate]);
+    }, [user, collectionName, viewMode]);
 
     // 타이핑처럼 연달아 바뀌는 것은 0.5초 모아서 저장한다
     const handleSave = useCallback((newContent: string) => {
@@ -1210,7 +1298,10 @@ const TodoTab: React.FC<TodoTabProps> = ({
         if (saveTimeoutRef.current) {
             clearTimeout(saveTimeoutRef.current);
         }
-        pendingSaveRef.current = () => { void persistContent(newContent); };
+        contentRef.current = newContent;
+        // 날짜를 옮긴 뒤 저장돼도 고친 날에 들어가게, 지금 편집 중인 문서를 함께 기억한다
+        const live = liveRef.current;
+        pendingSaveRef.current = () => { void persistContent(newContent, live); };
         saveTimeoutRef.current = setTimeout(flushPendingSave, 500);
     }, [user, persistContent, flushPendingSave]);
 
@@ -1223,7 +1314,8 @@ const TodoTab: React.FC<TodoTabProps> = ({
         }
         pendingSaveRef.current = null;
         setIsSaving(true);
-        void persistContent(newContent);
+        contentRef.current = newContent;
+        void persistContent(newContent, liveRef.current);
     }, [user, persistContent]);
 
     const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
@@ -1355,6 +1447,7 @@ const TodoTab: React.FC<TodoTabProps> = ({
 
     /** 과거 날짜 투두를 화면·최신본 참조·Firestore에 한 번에 반영한다 */
     const saveHistoryContent = useCallback(async (dateStr: string, newContent: string) => {
+        const before = getHistoryContent(dateStr) ?? '';
         const updated = historyTodosRef.current.map(t =>
             format(t.date, 'yyyy-MM-dd') === dateStr ? { ...t, content: newContent } : t
         );
@@ -1367,13 +1460,20 @@ const TodoTab: React.FC<TodoTabProps> = ({
         }
 
         if (!user) return;
-        try {
-            const [year, month, day] = dateStr.split('-').map(Number);
-            await saveTodo(user.uid, new Date(year, month - 1, day), newContent, collectionName);
-        } catch (error) {
-            console.error('Failed to save history todo:', error);
-        }
-    }, [user, collectionName]);
+        const key = todoKey(user.uid, collectionName, dateStr);
+        // 다른 기기에서 고친 것이 합쳐졌으면 히스토리 화면에도 넣는다
+        const off = todoSync.onCommitted(key, ({ sent, merged }) => {
+            if (merged === sent) return;
+            const next = historyTodosRef.current.map(t =>
+                format(t.date, 'yyyy-MM-dd') === dateStr ? { ...t, content: mergeTodo(sent, t.content ?? '', merged) } : t);
+            historyTodosRef.current = next;
+            setHistoryTodos(next);
+            setHistoryEditKey(null);
+            setHistoryDeletingKey(null);
+        });
+        await todoSync.queue(key, { base: before, mine: newContent });
+        off();
+    }, [user, collectionName, getHistoryContent]);
 
     /** 히스토리의 그 날짜를 편집 모드에서 연다 (추가·삭제·순서 변경·접기까지 쓰려면) */
     const openDateInEditor = useCallback((dateStr: string) => {
@@ -1467,14 +1567,10 @@ const TodoTab: React.FC<TodoTabProps> = ({
     // ===== 대기 목록 =====
 
     const persistBacklog = useCallback(async (items: BacklogItem[]) => {
+        backlogRef.current = items;
         setBacklog(items);
-        if (!user) return;
-        try {
-            await saveBacklog(user.uid, formatBacklog(items), collectionName);
-        } catch (e) {
-            console.error('대기 목록을 저장하지 못했습니다:', e);
-        }
-    }, [user, collectionName]);
+        await liveBacklogRef.current?.save(formatBacklog(items));
+    }, []);
 
     const handleBacklogAdd = () => {
         const text = backlogInput.trim();
@@ -1506,7 +1602,9 @@ const TodoTab: React.FC<TodoTabProps> = ({
                 handleSave(next);
             } else {
                 // 새로 만드는 문서에는 '루틴 아직 안 채움'을 적어 둔다 (그날 루틴이 빠지지 않게)
-                await saveTodo(user.uid, target, next, collectionName, undefined, existing ? undefined : false);
+                await todoSync.queue(todoKey(user.uid, collectionName, targetStr), {
+                    base, mine: next, ...(existing ? {} : { templateFilled: false }),
+                });
             }
             await persistBacklog(removeBacklogItem(backlog, index));
         } catch (e) {
@@ -1586,22 +1684,13 @@ const TodoTab: React.FC<TodoTabProps> = ({
             return;
         }
 
-        try {
-            const next = appendLines(existing?.content ?? '', split.moved);
-            // 새로 만드는 문서에는 '루틴 아직 안 채움'을 적어 둔다 (그날이 와도 루틴이 빠지지 않게)
-            await saveTodo(user.uid, target, next, collectionName, undefined, existing ? undefined : false);
-            setAutoAdded(`'${name}' 항목을 ${formatDayLabel(target)}로 ${verb}${after}`);
-        } catch (e) {
-            // 받는 날에 넣지 못했으면 이 날로 되돌린다 (그사이 고친 게 없으면 원래 모습 그대로)
-            console.error('다른 날로 옮기지 못했습니다:', e);
-            const restored = contentRef.current === split.remaining
-                ? latest
-                : appendLines(contentRef.current, split.moved);
-            contentRef.current = restored;
-            setContent(restored);
-            saveContentNow(restored);
-            setAutoAdded('옮기지 못해 이 날로 되돌려 놓았어요.');
-        }
+        // 새로 만드는 문서에는 '루틴 아직 안 채움'을 적어 둔다 (그날이 와도 루틴이 빠지지 않게).
+        // 오프라인이면 기기에 적어 뒀다가 연결되면 보낸다
+        const there = existing?.content ?? '';
+        await todoSync.queue(todoKey(user.uid, collectionName, traceTo), {
+            base: there, mine: appendLines(there, split.moved), ...(existing ? {} : { templateFilled: false }),
+        });
+        setAutoAdded(`'${name}' 항목을 ${formatDayLabel(target)}로 ${verb}${after}`);
     }, [user, selectedDate, currentLogicalDay, collectionName, saveContentNow, persistBacklog]);
 
     // Quick-add a todo item (reading mode)
@@ -2064,10 +2153,18 @@ const TodoTab: React.FC<TodoTabProps> = ({
     );
 
     const onDragStart = (event: any) => {
+        draggingRef.current = true;
         setActiveId(event.active.id.toString());
     };
 
+    /** 끌기가 끝났거나 취소됐다. 끄는 동안 미뤄 둔 다른 기기의 변경은 이번 처리가 끝난 뒤 넣는다 */
+    const releaseDrag = () => {
+        draggingRef.current = false;
+        setTimeout(() => liveRef.current?.settle(), 0);
+    };
+
     const onDragEnd = (event: any) => {
+        releaseDrag();
         setActiveId(null);
         const { active, over } = event;
         if (!over) return;
@@ -2109,6 +2206,7 @@ const TodoTab: React.FC<TodoTabProps> = ({
 
     // 편집 모드 리스트: 최상위 그룹 드래그로 순서 변경 → content 줄 재배치
     const onReadingDragEnd = (event: DragEndEvent) => {
+        releaseDrag();
         const { active, over } = event;
         if (!over || active.id === over.id) return;
 
@@ -2300,6 +2398,7 @@ const TodoTab: React.FC<TodoTabProps> = ({
     const renderSaveStatus = () => (
         isSaving
             ? <span className="text-xs font-medium text-accent">저장 중...</span>
+            : waitingSync ? <span className="text-xs text-amber-400">연결되면 저장</span>
             : lastSaved ? <span className="text-xs text-text-tertiary">저장됨</span> : null
     );
 
@@ -2592,6 +2691,7 @@ const TodoTab: React.FC<TodoTabProps> = ({
                         collisionDetection={closestCenter}
                         onDragStart={onDragStart}
                         onDragEnd={onDragEnd}
+                        onDragCancel={() => { releaseDrag(); setActiveId(null); }}
                     >
                         <div className="flex-1 grid grid-cols-2 grid-rows-2 gap-3 mb-4">
                             <Quadrant
@@ -2986,7 +3086,9 @@ const TodoTab: React.FC<TodoTabProps> = ({
                                     <DndContext
                                         sensors={sensors}
                                         collisionDetection={closestCenter}
+                                        onDragStart={() => { draggingRef.current = true; }}
                                         onDragEnd={onReadingDragEnd}
+                                        onDragCancel={releaseDrag}
                                     >
                                         <SortableContext
                                             items={sortedGroups.map(g => g[0].lineIndex.toString())}

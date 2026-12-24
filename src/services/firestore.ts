@@ -291,42 +291,6 @@ export const updateEntry = async (userId: string, entryId: string, content: stri
 };
 
 // Todo functions
-export const saveTodo = async (
-    userId: string,
-    date: Date,
-    content: string,
-    collectionName: string = 'todos',
-    /** 이 날짜에 넣은 반복 일정 id 목록. 넘기지 않으면 기존 값이 유지된다 */
-    appliedRepeats?: string[],
-    /** 매일 루틴을 채워 넣었는지. 넘기지 않으면 기존 값이 유지된다 */
-    templateFilled?: boolean,
-) => {
-    try {
-        // Normalize to start of day to ensure consistent date storage
-        const normalizedDate = startOfDay(date);
-
-        // Use local date to avoid timezone issues
-        const year = normalizedDate.getFullYear();
-        const month = String(normalizedDate.getMonth() + 1).padStart(2, '0');
-        const day = String(normalizedDate.getDate()).padStart(2, '0');
-        const dateStr = `${year}-${month}-${day}`; // YYYY-MM-DD
-        const docRef = doc(db, `users/${userId}/${collectionName}`, dateStr);
-
-        const payload: Record<string, unknown> = {
-            content,
-            date: Timestamp.fromDate(normalizedDate),
-            updatedAt: Timestamp.now()
-        };
-        if (appliedRepeats) payload.appliedRepeats = appliedRepeats;
-        if (templateFilled !== undefined) payload.templateFilled = templateFilled;
-
-        await setDoc(docRef, payload, { merge: true });
-    } catch (e) {
-        console.error("Error saving todo: ", e);
-        throw e;
-    }
-};
-
 /**
  * 그날 직접 정한 취침 시각('HH:mm')을 날짜 문서에 둔다. null이면 지운다(평균으로 돌아간다).
  * 본문 저장과 같은 문서지만 병합 저장이라 서로 덮어쓰지 않는다.
@@ -466,19 +430,6 @@ export const getBacklog = async (userId: string, collectionName: string = 'todos
     } catch (e) {
         console.error("Error getting backlog: ", e);
         return '';
-    }
-};
-
-export const saveBacklog = async (userId: string, content: string, collectionName: string = 'todos'): Promise<void> => {
-    try {
-        await setDoc(
-            doc(db, `users/${userId}/${collectionName}`, BACKLOG_DOC),
-            { content, updatedAt: Timestamp.now() },
-            { merge: true },
-        );
-    } catch (e) {
-        console.error("Error saving backlog: ", e);
-        throw e;
     }
 };
 
