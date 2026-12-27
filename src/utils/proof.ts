@@ -1,4 +1,4 @@
-/** 인증 이미지: 새로 쓴 투두를 종이에 찍을 줄로 바꾸고, 남에게 안 보일 항목을 기억한다 */
+/** 인증 이미지: 새로 쓴 투두를 종이에 찍을 줄로 바꾸고, 남에게 안 보일 항목은 처음부터 없던 것처럼 뺀다 */
 import { todoDisplayLines } from './missedDays';
 import { taskKey } from './taskEstimate';
 import { formatDuration, parseDuration } from './todoUtils';
@@ -39,10 +39,30 @@ export const proofLines = (content: string): ProofLine[] => {
     return out;
 };
 
+/** 빼기로 한 항목과 그 하위 항목을 본문에서 지운다 (비게 된 제목은 찍을 때 빠진다) */
+export const withoutHidden = (content: string, hidden: string[]): { content: string; removed: { key: string; text: string }[] } => {
+    const keys = new Set(hidden);
+    const removed: { key: string; text: string }[] = [];
+    let skipDeeperThan: number | null = null;
+    const kept = content.split('\n').filter(raw => {
+        const [l] = todoDisplayLines(raw);
+        if (l?.kind !== 'item') { skipDeeperThan = null; return true; }
+        if (skipDeeperThan !== null && l.indent > skipDeeperThan) return false;
+        skipDeeperThan = null;
+        const key = taskKey(l.text);
+        if (!keys.has(key)) return true;
+        skipDeeperThan = l.indent;
+        const [line] = proofLines(raw.trim());
+        if (line && !removed.some(r => r.key === key)) removed.push({ key, text: line.text });
+        return false;
+    });
+    return { content: kept.join('\n'), removed };
+};
+
 const HIDDEN_KEY = 'proofHidden';
 const HIDDEN_MAX = 300;
 
-/** 가리기로 한 항목 이름 (이 기기에만). 매일 반복되는 일은 한 번 가리면 다음에도 가려진다 */
+/** 빼기로 한 항목 이름 (이 기기에만). 매일 반복되는 일은 한 번 빼면 다음에도 빠진다 */
 export const loadHidden = (): string[] => {
     try {
         const v = JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? '[]');

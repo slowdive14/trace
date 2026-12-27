@@ -2,14 +2,15 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { format, parseISO, subDays } from 'date-fns';
 import { ko } from 'date-fns/locale';
-import { Download, Share2, X } from 'lucide-react';
+import { Download, Share2, Undo2, X } from 'lucide-react';
 import type { Entry, Todo } from '../types/types';
 import { useAuth } from './AuthContext';
 import { getTemplate, getTodo } from '../services/firestore';
 import { todoKey, todoSync } from '../services/liveTodo';
 import { useShareImage } from '../hooks/useShareImage';
 import { getLogicalDate } from '../utils/dateUtils';
-import { loadHidden, proofLines, saveHidden } from '../utils/proof';
+import { loadHidden, proofLines, saveHidden, withoutHidden } from '../utils/proof';
+import { taskKey } from '../utils/taskEstimate';
 import { buildReceipt } from '../utils/receipt';
 import { loadOptions } from '../utils/receiptStyle';
 import { extractSleepRecords } from '../utils/sleepUtils';
@@ -65,9 +66,18 @@ const ProofModal: React.FC<ProofModalProps> = ({ dateStr, content, todos, todosL
         const wakeByDate: Record<string, string> = {};
         for (const r of extractSleepRecords(entries)) if (r.wakeTime) wakeByDate[r.date] = format(r.wakeTime, 'HH:mm');
         const days = todos.filter(t => t.id !== prevStr && /^\d{4}-\d{2}-\d{2}$/.test(t.id)).map(t => ({ date: t.id, content: t.content ?? '' }));
-        days.push({ date: prevStr, content: prev.content });
-        return buildReceipt('day', parseISO(prevStr), days, prev.template, wakeByDate, format(getLogicalDate(), 'yyyy-MM-dd'));
-    }, [prev, todos, entries, prevStr]);
+        const make = (text: string) => buildReceipt(
+            'day', parseISO(prevStr), [...days, { date: prevStr, content: text }], prev.template, wakeByDate, format(getLogicalDate(), 'yyyy-MM-dd'));
+        // 뺀 항목은 줄과 개수에서 빠진다. 달성률과 연속 기록은 실제 값을 그대로 쓴다 (빼서 숫자가 좋아지지 않게)
+        const real = make(prev.content);
+        const shown = make(withoutHidden(prev.content, hidden).content);
+        return {
+            ...shown,
+            routines: shown.routines.filter(r => !hidden.includes(taskKey(r.name))),
+            completion: real.completion,
+            streak: real.streak,
+        };
+    }, [prev, todos, entries, prevStr, hidden]);
     const hasReceipt = !!prev && parseTodos(prev.content).length > 0;
 
     // 한 줄과 기분은 결산 영수증에서 쓴 것을 그대로 쓴다. 한 줄은 여기서도 쓸 수 있다
@@ -92,7 +102,8 @@ const ProofModal: React.FC<ProofModalProps> = ({ dateStr, content, todos, todosL
         } catch { /* 이번 화면에서만 */ }
     };
 
-    const lines = useMemo(() => proofLines(content), [content]);
+    const shownTodo = useMemo(() => withoutHidden(content, hidden), [content, hidden]);
+    const lines = useMemo(() => proofLines(shownTodo.content), [shownTodo]);
     const top = lines.filter(l => l.kind === 'item' && l.indent === 0).length;
     const percent = calculateWeightedSummary(parseTodos(content)).percentage;
     const toggleHidden = (key: string) => setHidden(prevKeys => {
@@ -120,7 +131,7 @@ const ProofModal: React.FC<ProofModalProps> = ({ dateStr, content, todos, todosL
 
                 <div className="flex-1 min-h-0 overflow-y-auto p-3">
                     <div className="flex items-center gap-2 mb-2">
-                        <p className="flex-1 text-[11px] text-text-secondary break-keep">가리고 싶은 항목은 누르면 가려져요. 다음에도 기억해요.</p>
+                        <p className="flex-1 text-[11px] text-text-secondary break-keep">빼고 싶은 항목은 누르면 빠져요. 다음에도 기억해요.</p>
                         <button
                             onClick={() => setShowTime(v => !v)}
                             aria-pressed={showTime}
@@ -129,6 +140,21 @@ const ProofModal: React.FC<ProofModalProps> = ({ dateStr, content, todos, todosL
                             예상 시간
                         </button>
                     </div>
+                    {shownTodo.removed.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5 mb-2">
+                            <span className="text-[11px] text-text-secondary">뺀 항목</span>
+                            {shownTodo.removed.map(r => (
+                                <button
+                                    key={r.key}
+                                    onClick={() => toggleHidden(r.key)}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] bg-bg-tertiary text-text-secondary hover:text-text-primary"
+                                    title="이미지에 다시 넣기"
+                                >
+                                    <span>{r.text}</span><Undo2 size={11} />
+                                </button>
+                            ))}
+                        </div>
+                    )}
                     {hasReceipt && (
                         <input
                             value={line}
@@ -155,16 +181,14 @@ const ProofModal: React.FC<ProofModalProps> = ({ dateStr, content, todos, todosL
                                         key={i}
                                         type="button"
                                         onClick={() => toggleHidden(l.key)}
-                                        aria-pressed={hidden.includes(l.key)}
+                                        title="이미지에서 빼기"
                                         className="w-full flex items-baseline gap-1.5 text-left"
                                         style={{ paddingLeft: l.indent * 12, opacity: l.done ? 0.6 : 1, letterSpacing: 'inherit' }}
                                     >
                                         <span className="shrink-0">{l.done ? '■' : '□'}</span>
                                         <span className="min-w-0 break-words">
                                             {l.extra && '+ '}
-                                            {hidden.includes(l.key)
-                                                ? <span className="inline-block h-[9px] w-24 bg-current opacity-50" aria-label="가린 항목" />
-                                                : l.text}
+                                            {l.text}
                                         </span>
                                         <span className="flex-1 min-w-[8px] border-b border-dotted border-current opacity-35 -translate-y-[3px]" />
                                         {showTime && l.time && <span className="shrink-0 tabular-nums">{l.time}</span>}
