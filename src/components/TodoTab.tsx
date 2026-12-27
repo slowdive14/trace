@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo, Suspense } from 'react';
 import { useAuth } from './AuthContext';
 import {
     getTodo, getTodoFromCache, getTodos, getTodosFromCache, getAllTodos, saveTemplate, getTemplate, addEntry, deleteEntry,
@@ -34,8 +34,9 @@ import {
     type BacklogItem,
 } from '../utils/todoRepeat';
 import { extractTags } from '../utils/tagUtils';
-import { CheckSquare, Square, Bold, Highlighter, ArrowRight, ArrowLeft, Edit3, Check, X, ChevronLeft, ChevronRight, ChevronDown, Clock, Trash2, Plus, ArrowUpDown, ArrowUp, ArrowDown, GripVertical, Eraser, Calendar, CalendarClock, Eye, EyeOff, Forward } from 'lucide-react';
+import { CheckSquare, Square, Bold, Highlighter, ArrowRight, ArrowLeft, Edit3, Check, X, ChevronLeft, ChevronRight, ChevronDown, Clock, Trash2, Plus, ArrowUpDown, ArrowUp, ArrowDown, GripVertical, Eraser, Calendar, CalendarClock, Eye, EyeOff, Forward, Camera } from 'lucide-react';
 import RecurringTodoModal from './RecurringTodoModal';
+import { lazyWithReload } from '../utils/lazyWithReload';
 import DateField from './DateField';
 import { format, subDays, addDays, startOfDay, endOfDay, startOfWeek, endOfWeek, isSameDay } from 'date-fns';
 import { ko } from 'date-fns/locale';
@@ -83,6 +84,9 @@ import {
     arrayMove,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+
+// 이미지 만드는 코드와 글꼴이 커서, 인증 버튼을 누를 때 받는다
+const ProofModal = lazyWithReload(() => import('./ProofModal'));
 
 interface TodoTabProps {
     collectionName?: string;
@@ -630,6 +634,8 @@ const TodoTab: React.FC<TodoTabProps> = ({
     // 요일·주기가 정해진 일 (매일 반복은 템플릿이 맡는다)
     const [repeats, setRepeats] = useState<RecurringTodo[]>([]);
     const [showRepeatModal, setShowRepeatModal] = useState(false);
+    /** 인증 이미지 창 (이 날 투두 + 전날 영수증) */
+    const [showProof, setShowProof] = useState(false);
     // 대기 목록·반복 일정을 다 읽기 전에 내용을 불러오면, 그것들이 도착한 뒤 한 번 더
     // 불러오면서 그 사이 입력한 것을 덮어쓴다. 준비가 끝난 뒤에 불러온다.
     const repeatsRef = useRef<RecurringTodo[]>([]);
@@ -2453,6 +2459,16 @@ const TodoTab: React.FC<TodoTabProps> = ({
                     <div className="hidden lg:flex items-center gap-2 ml-auto shrink-0">
                         {(viewMode === 'edit' || viewMode === 'template') && renderSaveStatus()}
                         {viewMode === 'template' && renderTemplateBadges()}
+                        {viewMode === 'edit' && todos.length > 0 && (
+                            <button
+                                onClick={() => setShowProof(true)}
+                                className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md text-text-secondary hover:text-accent hover:bg-bg-secondary transition-colors"
+                                title="이 투두와 전날 영수증을 한 장으로 복사·공유"
+                            >
+                                <span className="flex"><Camera size={14} /></span>
+                                <span>인증</span>
+                            </button>
+                        )}
                         {viewMode === 'edit' && (
                             <button
                                 onClick={() => setIsEditing(!isEditing)}
@@ -2747,9 +2763,20 @@ const TodoTab: React.FC<TodoTabProps> = ({
                 /* Edit Mode & Template Mode */
                 <div className="w-full app-wide relative flex flex-col flex-1 overflow-hidden">
                     {/* 저장 표시·편집 버튼·루틴 표시: 좁은 화면에서만 본문 위에 띄운다 (넓은 화면은 위 도구 막대) */}
-                    <div className="lg:hidden absolute top-4 right-16 z-30 flex items-center gap-2 pointer-events-none">
+                    <div className={`lg:hidden absolute top-4 ${viewMode === 'edit' && todos.length > 0 ? 'right-28' : 'right-16'} z-30 flex items-center gap-2 pointer-events-none`}>
                         {renderSaveStatus()}
                     </div>
+
+                    {viewMode === 'edit' && todos.length > 0 && (
+                        <button
+                            onClick={() => setShowProof(true)}
+                            className="lg:hidden absolute top-4 right-16 z-30 p-2 bg-bg-secondary rounded-full text-text-secondary hover:text-accent transition-colors"
+                            title="이 투두와 전날 영수증을 한 장으로 공유"
+                            aria-label="인증 이미지"
+                        >
+                            <Camera size={20} />
+                        </button>
+                    )}
 
                     {viewMode === 'edit' && (
                         <button
@@ -3419,6 +3446,20 @@ const TodoTab: React.FC<TodoTabProps> = ({
                     onClose={() => setShowRepeatModal(false)}
                     onChanged={setRepeats}
                 />
+            )}
+
+            {showProof && (
+                <Suspense fallback={null}>
+                    <ProofModal
+                        dateStr={format(selectedDate, 'yyyy-MM-dd')}
+                        content={content}
+                        todos={allTodos}
+                        todosLoaded={allTodosLoaded}
+                        entries={entries}
+                        collectionName={collectionName}
+                        onClose={() => setShowProof(false)}
+                    />
+                </Suspense>
             )}
         </div>
     );
