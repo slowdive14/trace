@@ -12,6 +12,7 @@ import { analyzeMonth } from '../services/gemini';
 import { useAuth } from './AuthContext';
 import ReceiptPanel from './ReceiptPanel';
 import PrinciplesPanel from './PrinciplesPanel';
+import MemoriesPanel from './MemoriesPanel';
 
 // 이번 달 기분 흐름 라인 차트 (일일 긍정−부정 점수)
 const MoodTrendChart: React.FC<{ data: { net: number; total: number }[]; maxNet: number }> = ({ data, maxNet }) => {
@@ -53,7 +54,7 @@ interface UnifiedCalendarModalProps {
     worries: Worry[];
 }
 
-type CalendarTab = 'records' | 'emotions' | 'receipt' | 'principles';
+type CalendarTab = 'records' | 'emotions' | 'memories' | 'receipt' | 'principles';
 
 const UnifiedCalendarModal: React.FC<UnifiedCalendarModalProps> = ({ onClose, entries, books: _books, expenses, todos, worryEntries, worries }) => {
     const { user } = useAuth();
@@ -64,6 +65,7 @@ const UnifiedCalendarModal: React.FC<UnifiedCalendarModalProps> = ({ onClose, en
     const [copied, setCopied] = useState(false);
     const [activeTab, setActiveTab] = useState<CalendarTab>('records');
     const [reflections, setReflections] = useState<Record<string, string>>({});
+    const [reflectionsLoaded, setReflectionsLoaded] = useState(false);
 
     // AI 월간 회고 상태
     const [monthlyInsight, setMonthlyInsight] = useState<MonthlyInsight | null>(null);
@@ -83,7 +85,7 @@ const UnifiedCalendarModal: React.FC<UnifiedCalendarModalProps> = ({ onClose, en
             setReflections(map);
         };
         // 기기 캐시에 있으면 먼저 그리고, 서버 응답으로 맞춘다
-        getReflections(user.uid, apply).then(apply).catch(console.error);
+        getReflections(user.uid, apply).then(apply).catch(console.error).finally(() => setReflectionsLoaded(true));
     }, [user]);
 
     // 월 변경 시 저장된 회고 불러오기
@@ -432,6 +434,65 @@ const UnifiedCalendarModal: React.FC<UnifiedCalendarModalProps> = ({ onClose, en
     const selectedDateStr = selectedDate ? format(selectedDate, 'yyyy-MM-dd') : '';
     const selectedMarkdown = selectedDate ? exportDailyMarkdown(selectedDate, entries, [], expenses, selectedTodo, worryEntries, worries, reflections[selectedDateStr]) : '';
 
+    // 달 이동 (기록·감정·기억 탭이 함께 쓴다)
+    const monthHeader = (
+        <div className="relative flex justify-between items-center mb-4">
+            <button
+                onClick={() => setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1))}
+                className="text-text-primary hover:text-accent px-2"
+                aria-label="이전 달"
+            >
+                ←
+            </button>
+            <button
+                onClick={() => { setPickerYear(currentMonth.getFullYear()); setShowMonthPicker(v => !v); }}
+                className="text-lg font-bold text-text-primary hover:text-accent flex items-center gap-1"
+            >
+                {format(currentMonth, 'yyyy년 M월', { locale: ko })}
+                <ChevronDown size={16} className={`transition-transform ${showMonthPicker ? 'rotate-180' : ''}`} />
+            </button>
+            <button
+                onClick={() => setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1))}
+                className="text-text-primary hover:text-accent px-2"
+                aria-label="다음 달"
+            >
+                →
+            </button>
+
+            {/* 월 선택 드롭다운 (빠른 이동) */}
+            {showMonthPicker && (
+                <>
+                    <div className="fixed inset-0 z-20" onClick={() => setShowMonthPicker(false)} />
+                    <div className="absolute top-full left-1/2 -translate-x-1/2 mt-2 z-30 bg-bg-secondary border border-bg-tertiary rounded-xl shadow-2xl p-3 w-64">
+                        <div className="flex items-center justify-between mb-2.5">
+                            <button onClick={() => setPickerYear(y => y - 1)} className="px-2.5 py-1 rounded-lg hover:bg-bg-tertiary text-text-primary text-lg" aria-label="이전 해">‹</button>
+                            <span className="font-bold text-text-primary">{pickerYear}년</span>
+                            <button onClick={() => setPickerYear(y => y + 1)} className="px-2.5 py-1 rounded-lg hover:bg-bg-tertiary text-text-primary text-lg" aria-label="다음 해">›</button>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1.5">
+                            {Array.from({ length: 12 }, (_, m) => {
+                                const isCurrent = currentMonth.getFullYear() === pickerYear && currentMonth.getMonth() === m;
+                                return (
+                                    <button
+                                        key={m}
+                                        onClick={() => {
+                                            setCurrentMonth(new Date(pickerYear, m, 1));
+                                            setSelectedDate(null);
+                                            setShowMonthPicker(false);
+                                        }}
+                                        className={`py-2 rounded-lg text-sm transition-colors ${isCurrent ? 'bg-purple-600 text-white font-bold' : 'text-text-primary hover:bg-bg-tertiary'}`}
+                                    >
+                                        {m + 1}월
+                                    </button>
+                                );
+                            })}
+                        </div>
+                    </div>
+                </>
+            )}
+        </div>
+    );
+
     return (
         <div className="fixed inset-0 bg-black/50 z-[200] flex items-center justify-center p-4" onClick={onClose}>
             {/* 머리·탭·본문을 세로로 쌓고 본문만 스크롤한다 (본문 높이를 어림셈하면 탭 높이만큼 아래가 잘렸다) */}
@@ -453,7 +514,7 @@ const UnifiedCalendarModal: React.FC<UnifiedCalendarModalProps> = ({ onClose, en
                                 : 'bg-bg-tertiary text-text-secondary hover:text-text-primary'
                         }`}
                     >
-                        📝 기록
+                        <span className="hidden sm:inline">📝 </span>기록
                     </button>
                     <button
                         onClick={() => setActiveTab('emotions')}
@@ -463,7 +524,17 @@ const UnifiedCalendarModal: React.FC<UnifiedCalendarModalProps> = ({ onClose, en
                                 : 'bg-bg-tertiary text-text-secondary hover:text-text-primary'
                         }`}
                     >
-                        😊 감정
+                        <span className="hidden sm:inline">😊 </span>감정
+                    </button>
+                    <button
+                        onClick={() => setActiveTab('memories')}
+                        className={`flex-1 py-2 px-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${
+                            activeTab === 'memories'
+                                ? 'bg-accent text-white'
+                                : 'bg-bg-tertiary text-text-secondary hover:text-text-primary'
+                        }`}
+                    >
+                        <span className="hidden sm:inline">💬 </span>기억
                     </button>
                     <button
                         onClick={() => setActiveTab('receipt')}
@@ -473,7 +544,7 @@ const UnifiedCalendarModal: React.FC<UnifiedCalendarModalProps> = ({ onClose, en
                                 : 'bg-bg-tertiary text-text-secondary hover:text-text-primary'
                         }`}
                     >
-                        🧾 영수증
+                        <span className="hidden sm:inline">🧾 </span>영수증
                     </button>
                     <button
                         onClick={() => setActiveTab('principles')}
@@ -483,7 +554,7 @@ const UnifiedCalendarModal: React.FC<UnifiedCalendarModalProps> = ({ onClose, en
                                 : 'bg-bg-tertiary text-text-secondary hover:text-text-primary'
                         }`}
                     >
-                        🧭 원칙
+                        <span className="hidden sm:inline">🧭 </span>원칙
                     </button>
                 </div>
 
@@ -492,7 +563,19 @@ const UnifiedCalendarModal: React.FC<UnifiedCalendarModalProps> = ({ onClose, en
                     {activeTab === 'receipt' && <ReceiptPanel entries={entries} todos={todos} />}
                     {/* 내 원칙: 기록으로 잰 이번 주·최근 4주 */}
                     {activeTab === 'principles' && <PrinciplesPanel todos={todos} reflections={reflections} entries={entries} />}
-                    {activeTab !== 'receipt' && activeTab !== 'principles' && (<>
+                    {/* 일상 탭에 남긴 '기억에 남는 일'을 한 달씩 */}
+                    {activeTab === 'memories' && (
+                        <>
+                            {monthHeader}
+                            <MemoriesPanel
+                                month={currentMonth}
+                                reflections={reflections}
+                                loaded={reflectionsLoaded}
+                                onOpenDay={date => { setSelectedDate(date); setActiveTab('records'); }}
+                            />
+                        </>
+                    )}
+                    {(activeTab === 'records' || activeTab === 'emotions') && (<>
                     {/* 이번 달 기분 흐름 */}
                     {activeTab === 'emotions' && monthEmotionStats.total > 0 && (
                         <div className="mb-5 bg-bg-tertiary rounded-lg p-3">
@@ -512,61 +595,7 @@ const UnifiedCalendarModal: React.FC<UnifiedCalendarModalProps> = ({ onClose, en
 
                     {/* Calendar */}
                     <div className="mb-6">
-                        <div className="relative flex justify-between items-center mb-4">
-                            <button
-                                onClick={() => setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1))}
-                                className="text-text-primary hover:text-accent px-2"
-                                aria-label="이전 달"
-                            >
-                                ←
-                            </button>
-                            <button
-                                onClick={() => { setPickerYear(currentMonth.getFullYear()); setShowMonthPicker(v => !v); }}
-                                className="text-lg font-bold text-text-primary hover:text-accent flex items-center gap-1"
-                            >
-                                {format(currentMonth, 'yyyy년 M월', { locale: ko })}
-                                <ChevronDown size={16} className={`transition-transform ${showMonthPicker ? 'rotate-180' : ''}`} />
-                            </button>
-                            <button
-                                onClick={() => setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1))}
-                                className="text-text-primary hover:text-accent px-2"
-                                aria-label="다음 달"
-                            >
-                                →
-                            </button>
-
-                            {/* 월 선택 드롭다운 (빠른 이동) */}
-                            {showMonthPicker && (
-                                <>
-                                    <div className="fixed inset-0 z-20" onClick={() => setShowMonthPicker(false)} />
-                                    <div className="absolute top-full left-1/2 -translate-x-1/2 mt-2 z-30 bg-bg-secondary border border-bg-tertiary rounded-xl shadow-2xl p-3 w-64">
-                                        <div className="flex items-center justify-between mb-2.5">
-                                            <button onClick={() => setPickerYear(y => y - 1)} className="px-2.5 py-1 rounded-lg hover:bg-bg-tertiary text-text-primary text-lg" aria-label="이전 해">‹</button>
-                                            <span className="font-bold text-text-primary">{pickerYear}년</span>
-                                            <button onClick={() => setPickerYear(y => y + 1)} className="px-2.5 py-1 rounded-lg hover:bg-bg-tertiary text-text-primary text-lg" aria-label="다음 해">›</button>
-                                        </div>
-                                        <div className="grid grid-cols-3 gap-1.5">
-                                            {Array.from({ length: 12 }, (_, m) => {
-                                                const isCurrent = currentMonth.getFullYear() === pickerYear && currentMonth.getMonth() === m;
-                                                return (
-                                                    <button
-                                                        key={m}
-                                                        onClick={() => {
-                                                            setCurrentMonth(new Date(pickerYear, m, 1));
-                                                            setSelectedDate(null);
-                                                            setShowMonthPicker(false);
-                                                        }}
-                                                        className={`py-2 rounded-lg text-sm transition-colors ${isCurrent ? 'bg-purple-600 text-white font-bold' : 'text-text-primary hover:bg-bg-tertiary'}`}
-                                                    >
-                                                        {m + 1}월
-                                                    </button>
-                                                );
-                                            })}
-                                        </div>
-                                    </div>
-                                </>
-                            )}
-                        </div>
+                        {monthHeader}
 
                         <div className="grid grid-cols-7 gap-2">
                             {['일', '월', '화', '수', '목', '금', '토'].map(day => (
