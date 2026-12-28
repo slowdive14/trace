@@ -17,6 +17,12 @@ import { extractSleepRecords } from '../utils/sleepUtils';
 import { calculateWeightedSummary, parseTodos } from '../utils/todoUtils';
 import { Dash, Paper, ReceiptPaper, Row } from './ReceiptPaper';
 
+/** 이미지 너비: 투두와 영수증을 나란히 놓을 때 / 투두만 있을 때 */
+const WIDE = 680;
+const SINGLE = 340;
+/** 미리보기가 이보다 작아지면 줄을 누르기 어려워서, 항목을 아래 목록에서 고르게 한다 */
+const TAP_SCALE = 0.8;
+
 interface ProofModalProps {
     /** 인증할 투두의 날 (yyyy-MM-dd). 영수증은 그 전날 것 */
     dateStr: string;
@@ -112,6 +118,24 @@ const ProofModal: React.FC<ProofModalProps> = ({ dateStr, content, todos, todosL
         return next;
     });
 
+    // 이미지는 늘 같은 크기로 만들고, 화면이 좁으면 미리보기만 줄여서 보여준다
+    const boxRef = useRef<HTMLDivElement>(null);
+    const [size, setSize] = useState({ box: 0, height: 0 });
+    useEffect(() => {
+        const box = boxRef.current, stage = stageRef.current;
+        if (!box || !stage) return;
+        const measure = () => setSize({ box: box.clientWidth, height: stage.offsetHeight });
+        measure();
+        const ro = new ResizeObserver(measure);
+        ro.observe(box);
+        ro.observe(stage);
+        return () => ro.disconnect();
+    }, []);
+    const stageWidth = prev && !hasReceipt ? SINGLE : WIDE;
+    const scale = size.box ? Math.min(1, size.box / stageWidth) : 1;
+    const small = scale < TAP_SCALE;
+    const choices = lines.flatMap((l, i) => l.kind === 'item' && lines.findIndex(o => o.kind === 'item' && o.key === l.key) === i ? [l] : []);
+
     const ready = !!prev && todosLoaded;
     const { isTouch, saving, notice, shareImage, saveImage } = useShareImage(
         stageRef, `serein-${dateStr}.png`, [content, receipt, hidden, showTime, line, ready],
@@ -120,7 +144,7 @@ const ProofModal: React.FC<ProofModalProps> = ({ dateStr, content, todos, todosL
     return createPortal(
         <div className="fixed inset-0 bg-black/60 z-[80] flex items-center justify-center p-3" onClick={onClose}>
             <div
-                className="bg-bg-secondary rounded-2xl max-w-md w-full max-h-[92dvh] flex flex-col overflow-hidden"
+                className="bg-bg-secondary rounded-2xl max-w-md md:max-w-3xl w-full max-h-[92dvh] flex flex-col overflow-hidden"
                 role="dialog" aria-label="인증 이미지"
                 onClick={e => e.stopPropagation()}
             >
@@ -131,7 +155,7 @@ const ProofModal: React.FC<ProofModalProps> = ({ dateStr, content, todos, todosL
 
                 <div className="flex-1 min-h-0 overflow-y-auto p-3">
                     <div className="flex items-center gap-2 mb-2">
-                        <p className="flex-1 text-[11px] text-text-secondary break-keep">빼고 싶은 항목은 누르면 빠져요. 다음에도 기억해요.</p>
+                        <p className="flex-1 text-[11px] text-text-secondary break-keep">{small ? '빼고 싶은 항목은 이미지 아래 목록에서 누르세요. 다음에도 기억해요.' : '빼고 싶은 항목은 누르면 빠져요. 다음에도 기억해요.'}</p>
                         <button
                             onClick={() => setShowTime(v => !v)}
                             aria-pressed={showTime}
@@ -166,8 +190,10 @@ const ProofModal: React.FC<ProofModalProps> = ({ dateStr, content, todos, todosL
                     )}
 
                     {/* 안쪽 영역이 그대로 이미지가 된다. 가운데 맞춤 여백이 이미지에 섞이면 옆이 잘려서, 맞춤은 바깥에서 한다 */}
-                    <div className="flex justify-center">
-                    <div ref={stageRef} className="w-[340px] shrink-0 py-7 flex flex-col items-center gap-5" style={{ background: options.backdrop }}>
+                    <div ref={boxRef} className="flex justify-center overflow-hidden">
+                    <div className="shrink-0" style={{ width: stageWidth * scale, height: size.height ? size.height * scale : undefined }}>
+                    <div className={small ? 'pointer-events-none' : ''} style={{ width: stageWidth, transform: scale < 1 ? `scale(${scale})` : undefined, transformOrigin: '0 0' }}>
+                    <div ref={stageRef} className="py-7 flex items-center justify-center gap-5" style={{ width: stageWidth, background: options.backdrop }}>
                         <Paper kind={options.paper} tilt={0.8}>
                             <div className="relative">
                                 <div className="text-center" style={{ fontSize: 20, letterSpacing: '0.3em' }}>TO DO</div>
@@ -202,6 +228,22 @@ const ProofModal: React.FC<ProofModalProps> = ({ dateStr, content, todos, todosL
                         {hasReceipt && receipt && <ReceiptPaper receipt={receipt} options={options} line={line.trim()} moods={saved.moods} tilt={-0.8} />}
                     </div>
                     </div>
+                    </div>
+                    </div>
+                    {small && choices.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5 mt-3" role="group" aria-label="이미지에 넣은 항목">
+                            {choices.map(c => (
+                                <button
+                                    key={c.key}
+                                    onClick={() => toggleHidden(c.key)}
+                                    className="inline-flex items-center gap-1 max-w-full px-2.5 py-1.5 rounded-full text-xs bg-bg-tertiary text-text-primary"
+                                    title="이미지에서 빼기"
+                                >
+                                    <span className="truncate">{c.text}</span><X size={12} className="shrink-0 text-text-secondary" />
+                                </button>
+                            ))}
+                        </div>
+                    )}
                     {!ready && <p className="mt-2 text-xs text-text-secondary text-center">전날 영수증을 준비하는 중…</p>}
                     {prev && !hasReceipt && <p className="mt-2 text-xs text-text-secondary text-center">전날 투두가 없어서 영수증은 넣지 않았어요.</p>}
                 </div>
