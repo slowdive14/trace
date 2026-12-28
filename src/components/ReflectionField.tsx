@@ -35,7 +35,7 @@ export const ReflectionCount: React.FC<{ text: string; editing?: boolean }> = ({
     );
 };
 
-/** 일상 탭의 하루 회고: 누르면 여러 줄로 쓰고, 글자 수를 원칙 기준과 함께 보여 준다 */
+/** 일상 탭의 하루 회고(요약이 아니라 기억에 남는 일): 누르면 여러 줄로 쓰고, 글자 수를 원칙 기준과 함께 보여 준다 */
 const ReflectionField: React.FC<ReflectionFieldProps> = ({ text, editing, draft, onDraftChange, onStartEdit, onSave, onCancel }) => {
     if (editing) {
         return (
@@ -64,7 +64,7 @@ const ReflectionField: React.FC<ReflectionFieldProps> = ({ text, editing, draft,
                         }}
                         onBlur={onSave}
                         className="w-full resize-none bg-transparent text-sm text-text-primary border-b border-accent/30 focus:border-accent outline-none py-1 leading-relaxed"
-                        placeholder="오늘을 글로 돌아보세요"
+                        placeholder="있었던 일 중 기억에 남는 것을 적어보세요"
                         autoFocus
                     />
                     <ReflectionCount text={draft} editing />
@@ -81,7 +81,7 @@ const ReflectionField: React.FC<ReflectionFieldProps> = ({ text, editing, draft,
                     <ReflectionCount text={text} />
                 </div>
             ) : (
-                <span className="text-sm text-text-tertiary/50 italic group-hover:text-text-tertiary transition-colors">오늘을 글로 돌아보세요</span>
+                <span className="text-sm text-text-tertiary/50 italic group-hover:text-text-tertiary transition-colors">있었던 일 중 기억에 남는 것을 적어보세요</span>
             )}
         </div>
     );
