@@ -20,7 +20,7 @@ const fitTextarea = (el: HTMLTextAreaElement | null) => {
     el.style.height = `${el.scrollHeight}px`;
 };
 
-/** 회고 글자 수. 원칙 '하루를 글로 돌아본다'와 같은 기준(REFLECTION_MIN_CHARS)으로 센다 */
+/** 회고 글자 수. 원칙 '기억에 남는 일을 글로 남긴다'와 같은 기준(REFLECTION_MIN_CHARS)으로 센다 */
 export const ReflectionCount: React.FC<{ text: string; editing?: boolean }> = ({ text, editing = false }) => {
     const n = countChars(text);
     const done = n >= REFLECTION_MIN_CHARS;

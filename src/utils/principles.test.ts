@@ -11,8 +11,8 @@ describe('회고 글자 수', () => {
         expect(countChars('좋음😊')).toBe(3);
     });
 
-    it('원칙 기준은 100자', () => {
-        expect(REFLECTION_MIN_CHARS).toBe(100);
+    it('원칙 기준은 50자', () => {
+        expect(REFLECTION_MIN_CHARS).toBe(50);
     });
 
     it('여러 줄 회고는 줄마다 인용 표시를 붙여 내보낸다', () => {
@@ -30,8 +30,8 @@ const src: PrincipleSources = {
         '2026-11-26': '- [x] 영어 스피킹 (3m)',
     },
     reflections: {
-        '2026-11-23': '짧다',
-        '2026-11-24': '가'.repeat(120),
+        '2026-11-23': '가'.repeat(49),
+        '2026-11-24': '가'.repeat(50),
     },
     notes: {
         cs: {
@@ -45,7 +45,7 @@ const src: PrincipleSources = {
 };
 
 describe('그날 원칙을 지켰는지', () => {
-    it('하루 회고: 100자 이상이어야 쓴 날', () => {
+    it('하루 회고: 50자 이상이어야 쓴 날 (49자는 아님)', () => {
         expect(keptOn(reflection, '2026-11-23', src, today)).toBe(false);
         expect(keptOn(reflection, '2026-11-24', src, today)).toBe(true);
     });
