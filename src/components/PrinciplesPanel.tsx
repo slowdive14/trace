@@ -37,7 +37,7 @@ const weekMonths = (start: string): string => {
 };
 
 const howMeasured = (p: Principle, notes: NoteStats | null): string => {
-    if (p.kind === 'reflection') return `일상 탭에 기억에 남는 일을 ${p.minChars ?? 1}자 이상 쓴 날`;
+    if (p.kind === 'reflection') return '일상 탭에 기억에 남는 일을 쓴 날';
     if (p.kind === 'routine') return `투두의 '${p.routine}' 루틴을 체크한 날 (루틴이 있던 날만 잽니다)`;
     const folders = notes?.groups[p.noteGroup ?? 'cs']?.folders ?? p.folders ?? [];
     const where = folders.length ? folders.map(f => `'${f}'`).join('·') + ' 폴더' : '옵시디언';

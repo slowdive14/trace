@@ -16,8 +16,6 @@ export interface Principle {
     kind: PrincipleKind;
     /** routine: 루틴 이름 (투두의 그 항목을 체크했는지) */
     routine?: string;
-    /** reflection: 이 글자 수 이상이면 쓴 날로 본다 */
-    minChars?: number;
     /** notes: 어떤 폴더 묶음의 메모를 세는지 (동기화 스크립트의 noteGroups id) */
     noteGroup?: string;
     /** notes: 동기화 값이 아직 없을 때 보여 줄 폴더 이름 */
@@ -27,17 +25,11 @@ export interface Principle {
 }
 
 export const DEFAULT_PRINCIPLES: Principle[] = [
-    { id: 'reflection', title: '기억에 남는 일을 글로 남긴다', kind: 'reflection', minChars: 50, targetPerWeek: 7 },
+    { id: 'reflection', title: '기억에 남는 일을 글로 남긴다', kind: 'reflection', targetPerWeek: 7 },
     { id: 'speaking', title: '영어 스피킹을 하루 1분 이상 한다', kind: 'routine', routine: '영어 스피킹', targetPerWeek: 7 },
     { id: 'notes', title: 'CS 및 통계 관련 메모를 하루 한 개 한다', kind: 'notes', noteGroup: 'cs', folders: ['1.4. CS/마이크로 학습'], targetPerWeek: 7 },
     { id: 'writing', title: '문헌 메모나 의견을 하루 한 편 쓴다', kind: 'notes', noteGroup: 'writing', folders: ['1. 문헌 메모', '2. 의견'], targetPerWeek: 7 },
 ];
-
-/** 회고 글자 수: 앞뒤 공백을 빼고, 이모지 같은 글자도 한 자로 센다 */
-export const countChars = (text: string): number => Array.from(text.trim()).length;
-
-/** 하루 회고를 '쓴 날'로 보는 글자 수 */
-export const REFLECTION_MIN_CHARS = DEFAULT_PRINCIPLES.find(p => p.kind === 'reflection')?.minChars ?? 50;
 
 export interface PrincipleSources {
     /** yyyy-MM-dd → 그날 투두 본문 */
@@ -55,7 +47,8 @@ export interface PrincipleSources {
 export const keptOn = (p: Principle, date: string, src: PrincipleSources, todayStr: string): boolean | null => {
     if (date > todayStr) return null;
     if (p.kind === 'reflection') {
-        return countChars(src.reflections[date] ?? '') >= (p.minChars ?? 1);
+        // 길이는 따지지 않는다. 한 글자라도 남겼으면 쓴 날
+        return !!src.reflections[date]?.trim();
     }
     if (p.kind === 'notes') {
         const n = src.notes[p.noteGroup ?? 'cs']?.[date];

@@ -1,20 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { DEFAULT_PRINCIPLES, countChars, keptOn, principleWeeks, REFLECTION_MIN_CHARS, weeklyTargets, type PrincipleSources } from './principles';
+import { DEFAULT_PRINCIPLES, keptOn, principleWeeks, weeklyTargets, type PrincipleSources } from './principles';
 import { quoteReflection } from './exportUtils';
 
-describe('회고 글자 수', () => {
-    it('앞뒤 공백은 빼고, 띄어쓰기·줄바꿈은 글자로 센다', () => {
-        expect(countChars('  오늘은 좋았다\n내일도  ')).toBe(11);
-    });
-
-    it('이모지도 한 자', () => {
-        expect(countChars('좋음😊')).toBe(3);
-    });
-
-    it('원칙 기준은 50자', () => {
-        expect(REFLECTION_MIN_CHARS).toBe(50);
-    });
-
+describe('회고 내보내기', () => {
     it('여러 줄 회고는 줄마다 인용 표시를 붙여 내보낸다', () => {
         expect(quoteReflection('첫 줄\n\n셋째 줄')).toBe('> 💬 첫 줄\n>\n> 셋째 줄');
     });
@@ -30,8 +18,8 @@ const src: PrincipleSources = {
         '2026-11-26': '- [x] 영어 스피킹 (3m)',
     },
     reflections: {
-        '2026-11-23': '가'.repeat(49),
-        '2026-11-24': '가'.repeat(50),
+        '2026-11-23': ' \n ',
+        '2026-11-24': '짧다',
     },
     notes: {
         cs: {
@@ -45,7 +33,7 @@ const src: PrincipleSources = {
 };
 
 describe('그날 원칙을 지켰는지', () => {
-    it('하루 회고: 50자 이상이어야 쓴 날 (49자는 아님)', () => {
+    it('하루 회고: 짧아도 쓰면 쓴 날 (빈칸만 있으면 아님)', () => {
         expect(keptOn(reflection, '2026-11-23', src, today)).toBe(false);
         expect(keptOn(reflection, '2026-11-24', src, today)).toBe(true);
     });
