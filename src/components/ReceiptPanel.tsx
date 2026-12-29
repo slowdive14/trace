@@ -214,18 +214,18 @@ const ReceiptPanel: React.FC<ReceiptPanelProps> = ({ entries, todos }) => {
                         <button
                             key={p.key}
                             onClick={() => setPeriod(p.key)}
-                            className={`px-3 py-1 rounded-md text-sm whitespace-nowrap transition-colors ${period === p.key ? 'bg-accent text-white' : 'text-text-secondary hover:text-text-primary'}`}
+                            className={`px-2.5 sm:px-3 py-1 rounded-md text-sm whitespace-nowrap transition-colors ${period === p.key ? 'bg-accent text-white' : 'text-text-secondary hover:text-text-primary'}`}
                         >
                             {p.label}
                         </button>
                     ))}
                 </div>
                 <div className="flex items-center ml-auto min-w-0">
-                    <button onClick={() => move(-1)} className="p-1.5 text-text-secondary hover:text-text-primary" aria-label="이전"><ChevronLeft size={18} /></button>
+                    <button onClick={() => move(-1)} className="p-1 sm:p-1.5 text-text-secondary hover:text-text-primary" aria-label="이전"><ChevronLeft size={18} /></button>
                     <button onClick={() => setAnchor(getLogicalDate())} className="px-1 text-sm whitespace-nowrap text-text-primary hover:text-accent" title="오늘로">
                         {receipt.rangeLabel}
                     </button>
-                    <button onClick={() => move(1)} className="p-1.5 text-text-secondary hover:text-text-primary" aria-label="다음"><ChevronRight size={18} /></button>
+                    <button onClick={() => move(1)} className="p-1 sm:p-1.5 text-text-secondary hover:text-text-primary" aria-label="다음"><ChevronRight size={18} /></button>
                 </div>
             </div>
 
@@ -310,22 +310,22 @@ const ReceiptPanel: React.FC<ReceiptPanelProps> = ({ entries, todos }) => {
             <div className="flex gap-2 mt-3">
                 <button
                     onClick={copyText}
-                    className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg bg-bg-tertiary text-text-primary text-sm hover:bg-bg-tertiary/70 transition-colors"
+                    className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg whitespace-nowrap bg-bg-tertiary text-text-primary text-sm hover:bg-bg-tertiary/70 transition-colors"
                 >
                     {copied ? <Check size={14} /> : <Copy size={14} />}
-                    <span>{copied ? '복사했어요' : '텍스트로 복사'}</span>
+                    <span>{copied ? '복사했어요' : '텍스트 복사'}</span>
                 </button>
                 <button
                     onClick={saveImage}
                     disabled={saving}
-                    className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg bg-bg-tertiary text-text-primary text-sm hover:bg-bg-tertiary/70 transition-colors disabled:opacity-50"
+                    className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg whitespace-nowrap bg-bg-tertiary text-text-primary text-sm hover:bg-bg-tertiary/70 transition-colors disabled:opacity-50"
                 >
                     <Download size={14} />
-                    <span>{saving ? '만드는 중…' : '이미지로 저장'}</span>
+                    <span>{saving ? '만드는 중…' : '이미지 저장'}</span>
                 </button>
                 <button
                     onClick={shareImage}
-                    className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg bg-accent text-white text-sm hover:bg-accent/80 transition-colors"
+                    className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg whitespace-nowrap bg-accent text-white text-sm hover:bg-accent/80 transition-colors"
                     title={isTouch ? '카카오톡 등으로 보내기' : '이미지를 복사해 카카오톡 대화방에 붙여 넣기'}
                 >
                     <Share2 size={14} />

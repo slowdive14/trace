@@ -18,26 +18,27 @@ const UnifiedCalendarModal = lazyWithReload(() => import('./components/UnifiedCa
 const PhotoGallery = lazyWithReload(() => import('./components/PhotoGallery'));
 const WorryTab = lazyWithReload(() => import('./components/WorryTab'));
 const BrainDumpTab = lazyWithReload(() => import('./components/BrainDumpTab'));
+const ReceiptPanel = lazyWithReload(() => import('./components/ReceiptPanel'));
 import type { Entry, Expense, Todo, Worry, WorryEntry, NavigationTarget } from './types/types';
 import { onSnapshot, collection, query, orderBy } from 'firebase/firestore';
 import { db } from './services/firebase';
 
-type TabId = 'action' | 'braindump' | 'chore' | 'book' | 'todo' | 'expense' | 'worry';
+type TabId = 'action' | 'receipt' | 'braindump' | 'chore' | 'book' | 'todo' | 'expense' | 'worry';
 
 /**
- * 화면 탭. 좁은 화면은 아래쪽 탭(label, 이모지 포함)으로, 넓은 화면은 왼쪽 메뉴(name, 글자만)로 그린다.
- * 세로로 늘어선 메뉴에서는 색색의 이모지가 오히려 어수선해 이름만 쓴다.
+ * 화면 탭. 좁은 화면은 아래쪽 탭으로, 넓은 화면은 왼쪽 메뉴로 그린다.
+ * 탭이 여덟 개라 이모지까지 넣으면 휴대폰에서 이름이 잘려 글자만 쓴다.
  */
-const TABS: { id: TabId; label: string; name: string; color: string; border: string }[] = [
-  { id: 'todo', label: '투두', name: '투두', color: 'text-emerald-400', border: 'border-emerald-400/50' },
-  { id: 'action', label: '일상', name: '일상', color: 'text-blue-400', border: 'border-blue-400/50' },
-  { id: 'chore', label: '할일', name: '할일', color: 'text-orange-400', border: 'border-orange-400/50' },
-  { id: 'braindump', label: '🧠 덤프', name: '덤프', color: 'text-accent', border: 'border-accent/50' },
-  { id: 'book', label: '📚 책', name: '책', color: 'text-amber-600', border: 'border-amber-600/50' },
-  { id: 'expense', label: '💰 돈', name: '돈', color: 'text-rose-400', border: 'border-rose-400/50' },
-  { id: 'worry', label: '🌱 고민', name: '고민', color: 'text-green-400', border: 'border-green-400/50' },
+const TABS: { id: TabId; label: string; color: string }[] = [
+  { id: 'todo', label: '투두', color: 'text-emerald-400' },
+  { id: 'action', label: '일상', color: 'text-blue-400' },
+  { id: 'receipt', label: '영수증', color: 'text-pink-300' },
+  { id: 'chore', label: '할일', color: 'text-orange-400' },
+  { id: 'braindump', label: '덤프', color: 'text-accent' },
+  { id: 'book', label: '책', color: 'text-amber-600' },
+  { id: 'expense', label: '돈', color: 'text-rose-400' },
+  { id: 'worry', label: '고민', color: 'text-green-400' },
 ];
-const RAIL_TABS = TABS.map(t => ({ id: t.id, label: t.name, color: t.color }));
 
 const AppContent: React.FC = () => {
   const { user, loading } = useAuth();
@@ -56,6 +57,7 @@ const AppContent: React.FC = () => {
   const [books, setBooks] = useState<Entry[]>([]);
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [todos, setTodos] = useState<Todo[]>([]);
+  const [todosLoaded, setTodosLoaded] = useState(false);
   const [worryEntries, setWorryEntries] = useState<WorryEntry[]>([]);
   const [activeWorries, setActiveWorries] = useState<Worry[]>([]);
 
@@ -74,12 +76,20 @@ const AppContent: React.FC = () => {
     if (showUnifiedCalendar) setCalendarDataEnabled(true);
   }, [showUnifiedCalendar]);
 
-  // 가계부·고민·브레인덤프 탭의 코드를 첫 화면이 뜨고 한가할 때 하나씩 미리 받아 둔다.
+  // 영수증 탭은 투두만 있으면 된다. 다른 컬렉션까지 받지 않게 따로 켠다
+  const [receiptOpened, setReceiptOpened] = useState(false);
+  useEffect(() => {
+    if (activeTab === 'receipt') setReceiptOpened(true);
+  }, [activeTab]);
+  const todosEnabled = calendarDataEnabled || receiptOpened;
+
+  // 영수증·가계부·고민·브레인덤프 탭의 코드를 첫 화면이 뜨고 한가할 때 하나씩 미리 받아 둔다.
   // 처음 그 탭에 들어갈 때 코드를 받느라 '불러오는 중…'이 뜨던 시간을 없앤다.
   // (데이터 구독은 미리 붙이지 않는다: 시작 직후 한꺼번에 붙이면 앱이 멈춘 듯했던 문제가 있었다)
   useEffect(() => {
     if (!user) return;
     const loaders = [
+      () => import('./components/ReceiptPanel'),
       () => import('./components/ExpenseTimeline'),
       () => import('./components/ExpenseInput'),
       () => import('./components/WorryTab'),
@@ -170,9 +180,9 @@ const AppContent: React.FC = () => {
     return () => unsubscribe();
   }, [user, calendarDataEnabled]);
 
-  // Subscribe to todos (통합 캘린더 전용 → 지연 구독)
+  // Subscribe to todos (통합 캘린더·영수증 탭 → 지연 구독)
   useEffect(() => {
-    if (!user || !calendarDataEnabled) return;
+    if (!user || !todosEnabled) return;
 
     const q = query(
       collection(db, `users/${user.uid}/todos`),
@@ -186,10 +196,11 @@ const AppContent: React.FC = () => {
         date: doc.data().date.toDate(),
       })) as Todo[];
       setTodos(newTodos);
+      setTodosLoaded(true);
     });
 
     return () => unsubscribe();
-  }, [user, calendarDataEnabled]);
+  }, [user, todosEnabled]);
 
   // Subscribe to worry entries (통합 캘린더 전용 → 지연 구독)
   useEffect(() => {
@@ -287,7 +298,7 @@ const AppContent: React.FC = () => {
       onSearch={() => setShowSearch(true)}
       onCalendar={() => setShowUnifiedCalendar(true)}
       onGallery={() => setShowGallery(true)}
-      nav={{ tabs: RAIL_TABS, active: activeTab, onSelect: selectTab }}
+      nav={{ tabs: TABS, active: activeTab, onSelect: selectTab }}
     >
       {user ? (
         <>
@@ -315,6 +326,15 @@ const AppContent: React.FC = () => {
             // 넓은 화면에서 한 줄이 끝없이 길어지지 않게 기둥 너비를 둔다 (쓰는 화면은 전체 화면이라 영향 없음)
             <div className="app-container">
               <BrainDumpTab />
+            </div>
+          ) : activeTab === 'receipt' ? (
+            <div className="app-container">
+              <div className="max-w-xl mx-auto px-4">
+                {/* 투두가 오기 전에 그리면 빈 영수증이 잠깐 보이므로 기다린다 */}
+                {todosLoaded
+                  ? <ReceiptPanel entries={entries} todos={todos} />
+                  : <p className="py-20 text-center text-sm text-text-secondary">불러오는 중…</p>}
+              </div>
             </div>
           ) : activeTab === 'expense' ? (
             <>
@@ -377,7 +397,7 @@ const AppContent: React.FC = () => {
           </ChunkErrorBoundary>
 
           {/* Category Tabs — 좁은 화면 전용. 넓은 화면에서는 Layout의 왼쪽 메뉴가 맡는다 */}
-          <div className={`lg:hidden fixed left-0 right-0 bg-bg-primary/80 backdrop-blur-xl border-t border-white/5 z-[45] safe-area-bottom transition-all duration-300 ${['worry', 'braindump'].includes(activeTab) ? 'bottom-0' : 'bottom-20'
+          <div className={`lg:hidden fixed left-0 right-0 bg-bg-primary/80 backdrop-blur-xl border-t border-white/5 z-[45] safe-area-bottom transition-all duration-300 ${['worry', 'braindump', 'receipt'].includes(activeTab) ? 'bottom-0' : 'bottom-20'
             }`}>
             <div className="app-container flex px-2">
               {TABS.map((tab) => (

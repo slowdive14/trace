@@ -10,7 +10,6 @@ import { analyzeEmotionsInText, moodMeterQuadrants, getMoodQuadrantKey, getEmoti
 import { getReflections, getMonthlyInsight, saveMonthlyInsight } from '../services/firestore';
 import { analyzeMonth } from '../services/gemini';
 import { useAuth } from './AuthContext';
-import ReceiptPanel from './ReceiptPanel';
 import PrinciplesPanel from './PrinciplesPanel';
 import MemoriesPanel from './MemoriesPanel';
 
@@ -54,7 +53,7 @@ interface UnifiedCalendarModalProps {
     worries: Worry[];
 }
 
-type CalendarTab = 'records' | 'emotions' | 'memories' | 'receipt' | 'principles';
+type CalendarTab = 'records' | 'emotions' | 'memories' | 'principles';
 
 const UnifiedCalendarModal: React.FC<UnifiedCalendarModalProps> = ({ onClose, entries, books: _books, expenses, todos, worryEntries, worries }) => {
     const { user } = useAuth();
@@ -514,7 +513,7 @@ const UnifiedCalendarModal: React.FC<UnifiedCalendarModalProps> = ({ onClose, en
                                 : 'bg-bg-tertiary text-text-secondary hover:text-text-primary'
                         }`}
                     >
-                        <span className="hidden sm:inline">📝 </span>기록
+                        📝 기록
                     </button>
                     <button
                         onClick={() => setActiveTab('emotions')}
@@ -524,7 +523,7 @@ const UnifiedCalendarModal: React.FC<UnifiedCalendarModalProps> = ({ onClose, en
                                 : 'bg-bg-tertiary text-text-secondary hover:text-text-primary'
                         }`}
                     >
-                        <span className="hidden sm:inline">😊 </span>감정
+                        😊 감정
                     </button>
                     <button
                         onClick={() => setActiveTab('memories')}
@@ -534,17 +533,7 @@ const UnifiedCalendarModal: React.FC<UnifiedCalendarModalProps> = ({ onClose, en
                                 : 'bg-bg-tertiary text-text-secondary hover:text-text-primary'
                         }`}
                     >
-                        <span className="hidden sm:inline">💬 </span>기억
-                    </button>
-                    <button
-                        onClick={() => setActiveTab('receipt')}
-                        className={`flex-1 py-2 px-2 rounded-lg text-sm font-medium whitespace-nowrap transition-colors ${
-                            activeTab === 'receipt'
-                                ? 'bg-accent text-white'
-                                : 'bg-bg-tertiary text-text-secondary hover:text-text-primary'
-                        }`}
-                    >
-                        <span className="hidden sm:inline">🧾 </span>영수증
+                        💬 기억
                     </button>
                     <button
                         onClick={() => setActiveTab('principles')}
@@ -554,13 +543,11 @@ const UnifiedCalendarModal: React.FC<UnifiedCalendarModalProps> = ({ onClose, en
                                 : 'bg-bg-tertiary text-text-secondary hover:text-text-primary'
                         }`}
                     >
-                        <span className="hidden sm:inline">🧭 </span>원칙
+                        🧭 원칙
                     </button>
                 </div>
 
                 <div className="p-6 overflow-y-auto flex-1 min-h-0">
-                    {/* 결산 영수증 (하루·한 주·한 달). 달력 대신 자기 기간 이동을 쓴다 */}
-                    {activeTab === 'receipt' && <ReceiptPanel entries={entries} todos={todos} />}
                     {/* 내 원칙: 기록으로 잰 이번 주·최근 4주 */}
                     {activeTab === 'principles' && <PrinciplesPanel todos={todos} reflections={reflections} entries={entries} />}
                     {/* 일상 탭에 남긴 '기억에 남는 일'을 한 달씩 */}
