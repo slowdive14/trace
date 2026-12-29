@@ -8,6 +8,7 @@ import {
 import { describeRepeat } from '../utils/todoRepeat';
 import { getLogicalDate } from '../utils/dateUtils';
 import { useAuth } from './AuthContext';
+import BookRunningLink from './BookRunningLink';
 
 interface RecurringTodoModalProps {
     onClose: () => void;
@@ -228,6 +229,8 @@ const RecurringTodoModal: React.FC<RecurringTodoModalProps> = ({ onClose, onChan
                             ))}
                         </div>
                     )}
+
+                    <BookRunningLink />
                 </div>
             </div>
         </div>

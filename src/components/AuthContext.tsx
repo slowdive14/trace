@@ -3,6 +3,7 @@ import { type User, onAuthStateChanged, signInWithPopup, signOut as firebaseSign
 import { clearIndexedDbPersistence, terminate } from 'firebase/firestore';
 import { auth, db, googleProvider } from '../services/firebase';
 import { startTodoSync, todoSync } from '../services/liveTodo';
+import { unlinkBookRunning } from '../services/bookRunning';
 
 interface AuthContextType {
     user: User | null;
@@ -56,6 +57,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             console.error("Error signing out", error);
             return;
         }
+        // 북러닝 로그인도 이 기기에 남기지 않는다
+        try { await unlinkBookRunning(); } catch (error) { console.error("북러닝 연결을 끊지 못했습니다", error); }
         try {
             await terminate(db);
             await clearIndexedDbPersistence(db);

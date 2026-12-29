@@ -8,6 +8,8 @@ import {
 import { todoBackend, todoKey, todoSync, watchTodo } from '../services/liveTodo';
 import { whenConnected } from '../services/resume';
 import { LiveTodo } from '../utils/todoSync';
+import { isBookRunningLinked, LINK_EVENT, watchBooks } from '../services/bookRunning';
+import { applyBookPlans, planBooks, type ReadingBook } from '../utils/bookPlan';
 import { mergeTodo } from '../utils/todoMerge';
 import {
     buildEstimator, collectAppSamples, describeEstimate, formatEstimate,
@@ -645,6 +647,11 @@ const TodoTab: React.FC<TodoTabProps> = ({
     // 위 둘을 서버에서 읽는 중인 약속 (그날 투두와 함께 기다린다)
     const backlogLoadRef = useRef<Promise<BacklogItem[]> | null>(null);
     const repeatsLoadRef = useRef<Promise<RecurringTodo[]> | null>(null);
+    // 북러닝 책 (연결했을 때만). null = 아직 못 받음
+    const [books, setBooks] = useState<ReadingBook[] | null>(null);
+    /** 서버 내용까지 다 불러온 날과, 그날 이미 넣은 자동 항목. 그 전에 책을 넣으면 지운 책이 되살아난다 */
+    const [loadedDay, setLoadedDay] = useState<string | null>(null);
+    const appliedRef = useRef<string[]>([]);
     /** 자동으로 들어온 항목을 알린다 (목록이 갑자기 늘어난 이유가 보이게) */
     const [autoAdded, setAutoAdded] = useState<string | null>(null);
     const [historyEditKey, setHistoryEditKey] = useState<{ dateStr: string; lineIndex: number } | null>(null);
@@ -816,6 +823,7 @@ const TodoTab: React.FC<TodoTabProps> = ({
         let cancelled = false;
         let unwatch = () => { };
         let live: LiveTodo | null = null;
+        setLoadedDay(null);
         const loadContent = async () => {
             if (!user) return;
             const key = todoKey(user.uid, collectionName, format(selectedDate, 'yyyy-MM-dd'));
@@ -927,6 +935,9 @@ const TodoTab: React.FC<TodoTabProps> = ({
                     if (notes.length > 0) {
                         setAutoAdded(`${notes.join(' · ')}를 가져왔습니다`);
                     }
+                    if (cancelled) return;
+                    appliedRef.current = applied;
+                    setLoadedDay(dateStr);
                 } else if (viewMode === 'template') {
                     // Load template
                     const template = await getTemplate(user.uid, collectionName);
@@ -954,6 +965,36 @@ const TodoTab: React.FC<TodoTabProps> = ({
             if (liveRef.current === live) liveRef.current = null;
         };
     }, [user, collectionName, viewMode, currentLogicalDay, selectedDate, flushPendingSave, showMerged]);
+
+    // 북러닝 책을 실시간으로 받는다
+    useEffect(() => {
+        if (!user) return;
+        let off = () => { };
+        const start = () => {
+            off();
+            off = isBookRunningLinked() ? watchBooks(setBooks) : () => { };
+            if (!isBookRunningLinked()) setBooks(null);
+        };
+        start();
+        window.addEventListener(LINK_EVENT, start);
+        return () => { window.removeEventListener(LINK_EVENT, start); off(); };
+    }, [user]);
+
+    // 오늘 읽을 몫을 넣고, 북러닝에서 다 읽었으면 체크한다
+    useEffect(() => {
+        const live = liveRef.current;
+        const todayStr = format(getLogicalDate(), 'yyyy-MM-dd');
+        if (!books || !live || loadedDay !== todayStr || draggingRef.current) return;
+        flushPendingSave();
+        const before = contentRef.current;
+        const result = applyBookPlans(before, planBooks(books, todayStr), appliedRef.current);
+        if (result.content === before && result.marks.length === 0) return;
+        appliedRef.current = [...appliedRef.current, ...result.marks];
+        if (result.content !== before) showMerged(result.content);
+        void live.save(result.content, result.marks.length > 0 ? { appliedRepeats: result.marks } : {})
+            .then(ok => { if (ok) setLastSaved(new Date()); else setWaitingSync(true); });
+        if (result.added.length > 0) setAutoAdded(`읽을 책 ${result.added.length}권을 가져왔습니다`);
+    }, [books, loadedDay, flushPendingSave, showMerged]);
 
     // 못 보냈던 변경이 뒤늦게 저장되면 표시를 지운다
     useEffect(() => {
