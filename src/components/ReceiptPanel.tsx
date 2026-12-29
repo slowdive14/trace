@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { addDays, addMonths, addWeeks, format } from 'date-fns';
+import { addDays, addMonths, addWeeks, format, parseISO } from 'date-fns';
 import { ChevronLeft, ChevronRight, Copy, Check, Download, Share2 } from 'lucide-react';
 import type { Entry, Todo } from '../types/types';
 import { useAuth } from './AuthContext';
@@ -13,6 +13,7 @@ import { getQuickEmotions, recordEmotionUse } from '../utils/emotionUsage';
 import { BACKDROPS, loadOptions, moodLabel, OPTIONS_KEY, PAPERS, streakLabel, THANKS, type PaperKey, type ReceiptOptions } from '../utils/receiptStyle';
 import { useShareImage } from '../hooks/useShareImage';
 import { ReceiptPaper } from './ReceiptPaper';
+import ReceiptShelf from './ReceiptShelf';
 import EmotionPickerModal from './EmotionPickerModal';
 
 /**
@@ -82,6 +83,7 @@ const ReceiptPanel: React.FC<ReceiptPanelProps> = ({ entries, todos }) => {
     };
 
     const todayStr = format(getLogicalDate(), 'yyyy-MM-dd');
+    const today = useMemo(() => parseISO(todayStr), [todayStr]);
     const wakeByDate = useMemo(() => {
         const map: Record<string, string> = {};
         for (const r of extractSleepRecords(entries)) {
@@ -206,7 +208,9 @@ const ReceiptPanel: React.FC<ReceiptPanelProps> = ({ entries, todos }) => {
     const chip = (on: boolean) => `px-2.5 py-1 rounded-full text-xs transition-colors ${on ? 'bg-accent/20 text-accent' : 'bg-bg-tertiary text-text-secondary hover:text-text-primary'}`;
 
     return (
-        <div>
+        // 넓은 화면: 왼쪽은 영수증을 늘어놓은 책상, 오른쪽은 꾸미기와 공유. 좁은 화면은 위에서 아래로
+        <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_21rem] lg:grid-rows-[auto_1fr] lg:gap-x-6">
+            <div className="lg:col-start-2 lg:row-start-1">
             {/* 기간 */}
             <div className="flex items-center gap-2 mb-3">
                 <div className="flex shrink-0 gap-1 p-1 bg-bg-tertiary rounded-lg">
@@ -302,12 +306,23 @@ const ReceiptPanel: React.FC<ReceiptPanelProps> = ({ entries, todos }) => {
                 </p>
             )}
 
-            {/* 영수증 (이 영역이 그대로 이미지가 된다) */}
-            <div ref={stageRef} className="rounded-xl py-8 flex justify-center" style={{ background: options.backdrop }}>
-                <ReceiptPaper receipt={receipt} options={options} line={trimmedLine} moods={moods} />
             </div>
 
-            <div className="flex gap-2 mt-3">
+            {/* 안쪽 stageRef 영역만 이미지가 된다. 같은 배경색이 이어져 책상처럼 보인다 */}
+            <div
+                className="rounded-xl overflow-hidden flex flex-wrap items-center justify-center lg:col-start-1 lg:row-start-1 lg:row-span-2 lg:min-h-[calc(100dvh-3rem)] lg:content-center lg:gap-x-6 lg:gap-y-2 xl:flex-nowrap"
+                style={{ background: options.backdrop }}
+            >
+                <div ref={stageRef} className="w-full max-w-[400px] lg:w-[340px] shrink-0 py-8 flex justify-center" style={{ background: options.backdrop }}>
+                    <ReceiptPaper receipt={receipt} options={options} line={trimmedLine} moods={moods} />
+                </div>
+                <div className="hidden lg:block shrink-0 pb-8 xl:py-8">
+                    <ReceiptShelf period={period} anchor={anchor} days={days} template={template} today={today} paper={options.paper} onPick={setAnchor} />
+                </div>
+            </div>
+
+            <div className="lg:col-start-2 lg:row-start-2">
+            <div className="flex gap-2 mt-3 lg:mt-1">
                 <button
                     onClick={copyText}
                     className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-lg whitespace-nowrap bg-bg-tertiary text-text-primary text-sm hover:bg-bg-tertiary/70 transition-colors"
@@ -333,6 +348,7 @@ const ReceiptPanel: React.FC<ReceiptPanelProps> = ({ entries, todos }) => {
                 </button>
             </div>
             {notice && <p className="mt-2 text-xs text-text-secondary text-center" role="status">{notice}</p>}
+            </div>
         </div>
     );
 };

@@ -328,13 +328,11 @@ const AppContent: React.FC = () => {
               <BrainDumpTab />
             </div>
           ) : activeTab === 'receipt' ? (
-            <div className="app-container">
-              <div className="max-w-xl mx-auto px-4">
-                {/* 투두가 오기 전에 그리면 빈 영수증이 잠깐 보이므로 기다린다 */}
-                {todosLoaded
-                  ? <ReceiptPanel entries={entries} todos={todos} />
-                  : <p className="py-20 text-center text-sm text-text-secondary">불러오는 중…</p>}
-              </div>
+            <div className="app-wide px-4">
+              {/* 투두가 오기 전에 그리면 빈 영수증이 잠깐 보이므로 기다린다 */}
+              {todosLoaded
+                ? <ReceiptPanel entries={entries} todos={todos} />
+                : <p className="py-20 text-center text-sm text-text-secondary">불러오는 중…</p>}
             </div>
           ) : activeTab === 'expense' ? (
             <>
