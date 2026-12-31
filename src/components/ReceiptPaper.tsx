@@ -16,6 +16,30 @@ export const Row: React.FC<{ left: React.ReactNode; right: React.ReactNode; soft
 );
 export const Dash: React.FC = () => <div className="my-2 border-t border-dashed border-current opacity-45" />;
 
+/** 달성률: 합계를 뒤집어 찍는 진짜 영수증처럼 검은 띠에 크게, 아래에 열 칸 눈금 */
+const Total: React.FC<{ percent: number; paper: string }> = ({ percent, paper }) => (
+    <div className="my-2.5">
+        {/* 띠는 글자색(잉크)으로 칠하고 글자는 종이색으로 뺀다 */}
+        <div className="relative px-3 py-1.5">
+            <div className="absolute inset-0 rounded-[2px] bg-current" />
+            <div className="relative flex items-center justify-between" style={{ color: paper, lineHeight: 1.2 }}>
+                <span style={{ fontSize: 15 }}>TOTAL</span>
+                <span className="flex items-baseline gap-1.5">
+                    <span className="tabular-nums" style={{ fontSize: 36, fontWeight: 700, letterSpacing: 0 }}>{percent}%</span>
+                    <span style={{ fontSize: 12 }}>DONE</span>
+                </span>
+            </div>
+        </div>
+        <div className="flex gap-[3px] mt-1.5" aria-hidden="true">
+            {Array.from({ length: 10 }, (_, i) => (
+                <span key={i} className="relative flex-1 h-2 border border-current">
+                    <span className="absolute inset-y-0 left-0 bg-current" style={{ width: `${Math.min(1, Math.max(0, percent / 10 - i)) * 100}%` }} />
+                </span>
+            ))}
+        </div>
+    </div>
+);
+
 /** 찢어 낸 영수증 종이 한 장 */
 export const Paper: React.FC<{ kind: PaperKey; tilt?: number; children: React.ReactNode }> = ({ kind, tilt = -1.2, children }) => {
     const paper = PAPERS[kind];
@@ -125,7 +149,9 @@ export const ReceiptPaper: React.FC<ReceiptPaperProps> = ({ receipt, options, li
                     </>
                 )}
                 <Dash />
-                <Row big left="TOTAL" right={receipt.completion === null ? '—' : `${receipt.completion}% DONE`} />
+                {receipt.completion === null
+                    ? <Row big left="TOTAL" right="—" />
+                    : <Total percent={receipt.completion} paper={PAPERS[options.paper].paper} />}
                 {options.showStreak && <Row soft left="STREAK" right={streakLabel(receipt.streak)} />}
                 <div className="text-center mt-2.5">THANK YOU FOR YOUR {THANKS[receipt.period]}</div>
                 <div className="flex justify-center h-[38px] mt-2 mb-0.5" aria-hidden="true">

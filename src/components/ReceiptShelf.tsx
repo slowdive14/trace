@@ -69,7 +69,7 @@ const ReceiptShelf: React.FC<ReceiptShelfProps> = ({ period, anchor, days, templ
                     <span className="block px-2.5 py-1.5" style={{ background: bg }}>
                         <span className="block">{selected ? '★ ' : ''}{label}{selected ? ' ★' : ''}</span>
                         <span className="block my-1 border-t border-dashed border-current opacity-45" />
-                        <span className="block tabular-nums" style={{ fontSize: 20, lineHeight: 1.4 }}>{r.completion === null ? '—' : `${r.completion}%`}</span>
+                        <span className="block tabular-nums" style={{ fontSize: 24, fontWeight: 700, lineHeight: 1.3 }}>{r.completion === null ? '—' : `${r.completion}%`}</span>
                         <span className="block opacity-70 tabular-nums">
                             {r.completion === null ? '기록 없음' : r.routineTotal > 0 ? `루틴 ${r.routineDone}/${r.routineTotal}` : 'DONE'}
                         </span>
