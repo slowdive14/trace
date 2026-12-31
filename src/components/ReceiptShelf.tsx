@@ -11,6 +11,8 @@ interface ReceiptShelfProps {
     template: string;
     today: Date;
     paper: PaperKey;
+    /** 달성률 글자색 */
+    accent: string;
     onPick: (date: Date) => void;
 }
 
@@ -38,7 +40,7 @@ const shelfReceipts = (period: ReceiptPeriod, blockStart: string, today: Date, f
 };
 
 /** 넓은 화면: 큰 영수증 옆에 지난 영수증을 작게 늘어놓는다. 누르면 그 영수증을 펼친다 */
-const ReceiptShelf: React.FC<ReceiptShelfProps> = ({ period, anchor, days, template, today, paper, onPick }) => {
+const ReceiptShelf: React.FC<ReceiptShelfProps> = ({ period, anchor, days, template, today, paper, accent, onPick }) => {
     const { paper: bg, ink } = PAPERS[paper];
     const wide = useWide();
     const first = useMemo(() => days.reduce((m, d) => (d.date < m ? d.date : m), format(today, 'yyyy-MM-dd')), [days, today]);
@@ -69,7 +71,7 @@ const ReceiptShelf: React.FC<ReceiptShelfProps> = ({ period, anchor, days, templ
                     <span className="block px-2.5 py-1.5" style={{ background: bg }}>
                         <span className="block">{selected ? '★ ' : ''}{label}{selected ? ' ★' : ''}</span>
                         <span className="block my-1 border-t border-dashed border-current opacity-45" />
-                        <span className="block tabular-nums" style={{ fontSize: 24, fontWeight: 700, lineHeight: 1.3 }}>{r.completion === null ? '—' : `${r.completion}%`}</span>
+                        <span className="block tabular-nums" style={{ fontSize: 24, fontWeight: 700, lineHeight: 1.3, color: r.completion === null ? undefined : accent }}>{r.completion === null ? '—' : `${r.completion}%`}</span>
                         <span className="block opacity-70 tabular-nums">
                             {r.completion === null ? '기록 없음' : r.routineTotal > 0 ? `루틴 ${r.routineDone}/${r.routineTotal}` : 'DONE'}
                         </span>

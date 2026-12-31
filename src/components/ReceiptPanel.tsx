@@ -10,7 +10,7 @@ import { extractSleepRecords } from '../utils/sleepUtils';
 import { buildReceipt, formatCount, formatMinutes, periodRange, type ReceiptData, type ReceiptPeriod } from '../utils/receipt';
 import { allEmotionTags, findEmotionByTag, getEmotionName } from '../utils/emotionTags';
 import { getQuickEmotions, recordEmotionUse } from '../utils/emotionUsage';
-import { BACKDROPS, loadOptions, moodLabel, OPTIONS_KEY, PAPERS, streakLabel, THANKS, type PaperKey, type ReceiptOptions } from '../utils/receiptStyle';
+import { accentOf, BACKDROPS, loadOptions, moodLabel, OPTIONS_KEY, PAPERS, streakLabel, THANKS, type PaperKey, type ReceiptOptions } from '../utils/receiptStyle';
 import { useShareImage } from '../hooks/useShareImage';
 import { ReceiptPaper } from './ReceiptPaper';
 import ReceiptShelf from './ReceiptShelf';
@@ -317,7 +317,7 @@ const ReceiptPanel: React.FC<ReceiptPanelProps> = ({ entries, todos }) => {
                     <ReceiptPaper receipt={receipt} options={options} line={trimmedLine} moods={moods} />
                 </div>
                 <div className="hidden lg:block shrink-0 pb-8 xl:py-8">
-                    <ReceiptShelf period={period} anchor={anchor} days={days} template={template} today={today} paper={options.paper} onPick={setAnchor} />
+                    <ReceiptShelf period={period} anchor={anchor} days={days} template={template} today={today} paper={options.paper} accent={accentOf(options)} onPick={setAnchor} />
                 </div>
             </div>
 

@@ -13,6 +13,17 @@ export type PaperKey = keyof typeof PAPERS;
 /** 영수증 뒤 배경 (이미지에도 함께 저장된다) */
 export const BACKDROPS = ['#F4C0D1', '#B5D4F4', '#9FE1CB', '#F5C4B3', '#CECBF6', '#D3D1C7', '#2C2C2A'];
 
+/** 배경마다 어울리는 강조색 (같은 계열의 짙은 색). 달성률을 찍는다 */
+const ACCENTS: Record<string, string> = {
+    '#F4C0D1': '#9B3F5E',
+    '#B5D4F4': '#2F5F94',
+    '#9FE1CB': '#1F6E5A',
+    '#F5C4B3': '#A34E33',
+    '#CECBF6': '#544C9E',
+    '#D3D1C7': '#5B564A',
+    '#2C2C2A': '#2C2C2A',
+};
+
 export interface ReceiptOptions {
     showTime: boolean;
     showOthers: boolean;
@@ -39,6 +50,8 @@ export const loadOptions = (): ReceiptOptions => {
         return DEFAULT_OPTIONS;
     }
 };
+
+export const accentOf = (o: ReceiptOptions): string => ACCENTS[o.backdrop] ?? PAPERS[o.paper].ink;
 
 export const THANKS: Record<ReceiptPeriod, string> = { day: 'DAY', week: 'WEEK', month: 'MONTH' };
 export const streakLabel = (n: number) => `${n} ${n === 1 ? 'DAY' : 'DAYS'}`;

@@ -2,7 +2,7 @@ import React, { useMemo } from 'react';
 import galmuri11 from 'galmuri/dist/Galmuri11.woff2?url';
 import galmuri11Bold from 'galmuri/dist/Galmuri11-Bold.woff2?url';
 import { formatCount, formatMinutes, type ReceiptData } from '../utils/receipt';
-import { barcode, moodLabel, PAPERS, streakLabel, THANKS, type PaperKey, type ReceiptOptions } from '../utils/receiptStyle';
+import { accentOf, barcode, moodLabel, PAPERS, streakLabel, THANKS, type PaperKey, type ReceiptOptions } from '../utils/receiptStyle';
 
 const WEEK_LABELS = ['월', '화', '수', '목', '금', '토', '일'];
 
@@ -16,23 +16,17 @@ export const Row: React.FC<{ left: React.ReactNode; right: React.ReactNode; soft
 );
 export const Dash: React.FC = () => <div className="my-2 border-t border-dashed border-current opacity-45" />;
 
-/** 달성률: 합계를 뒤집어 찍는 진짜 영수증처럼 검은 띠에 크게, 아래에 열 칸 눈금 */
-const Total: React.FC<{ percent: number; paper: string }> = ({ percent, paper }) => (
+/** 달성률: 영수증에서 가장 크게. 배경과 같은 계열의 짙은 색으로 찍고 아래에 열 칸 눈금을 둔다 */
+const Total: React.FC<{ percent: number; accent: string }> = ({ percent, accent }) => (
     <div className="my-2.5">
-        {/* 띠는 글자색(잉크)으로 칠하고 글자는 종이색으로 뺀다 */}
-        <div className="relative px-3 py-1.5">
-            <div className="absolute inset-0 rounded-[2px] bg-current" />
-            <div className="relative flex items-center justify-between" style={{ color: paper, lineHeight: 1.2 }}>
-                <span style={{ fontSize: 15 }}>TOTAL</span>
-                <span className="flex items-baseline gap-1.5">
-                    <span className="tabular-nums" style={{ fontSize: 36, fontWeight: 700, letterSpacing: 0 }}>{percent}%</span>
-                    <span style={{ fontSize: 12 }}>DONE</span>
-                </span>
-            </div>
+        <div className="flex items-end justify-between" style={{ lineHeight: 1 }}>
+            <span style={{ fontSize: 15 }}>TOTAL DONE</span>
+            <span className="tabular-nums" style={{ fontSize: 48, fontWeight: 700, letterSpacing: 0, color: accent }}>{percent}%</span>
         </div>
-        <div className="flex gap-[3px] mt-1.5" aria-hidden="true">
+        <div className="flex gap-[3px] mt-2" style={{ color: accent }} aria-hidden="true">
             {Array.from({ length: 10 }, (_, i) => (
-                <span key={i} className="relative flex-1 h-2 border border-current">
+                <span key={i} className="relative flex-1 h-1.5">
+                    <span className="absolute inset-0 bg-current opacity-20" />
                     <span className="absolute inset-y-0 left-0 bg-current" style={{ width: `${Math.min(1, Math.max(0, percent / 10 - i)) * 100}%` }} />
                 </span>
             ))}
@@ -151,7 +145,7 @@ export const ReceiptPaper: React.FC<ReceiptPaperProps> = ({ receipt, options, li
                 <Dash />
                 {receipt.completion === null
                     ? <Row big left="TOTAL" right="—" />
-                    : <Total percent={receipt.completion} paper={PAPERS[options.paper].paper} />}
+                    : <Total percent={receipt.completion} accent={accentOf(options)} />}
                 {options.showStreak && <Row soft left="STREAK" right={streakLabel(receipt.streak)} />}
                 <div className="text-center mt-2.5">THANK YOU FOR YOUR {THANKS[receipt.period]}</div>
                 <div className="flex justify-center h-[38px] mt-2 mb-0.5" aria-hidden="true">
