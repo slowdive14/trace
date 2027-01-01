@@ -202,7 +202,7 @@ interface Entry {
 ### Expense Type
 ```typescript
 type ExpenseCategory = '커피/음료' | '식사' | '간식' | '교통' | '통신' | '교육'
-    | '패션/미용' | '업무' | '문화/취미' | '종교/기부' | '생필품' | '공간 사용료' | '기타';
+    | '패션/미용' | '업무' | '문화/취미' | '종교/기부' | '건강' | '생필품' | '공간 사용료' | '기타';
 
 interface Expense {
     id: string;
