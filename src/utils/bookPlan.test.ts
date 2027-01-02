@@ -11,6 +11,15 @@ const essais = (extra: Partial<ReadingBook> = {}): ReadingBook => ({
 const plan = (extra?: Partial<ReadingBook>) => planBook(essais(extra), DAY)!;
 
 describe('planBook', () => {
+    it('어제 못 읽은 몫은 오늘로 넘어온다 (북러닝과 같은 셈)', () => {
+        const book = essais({
+            totalPages: 519, targetResetDate: '2026-12-31', resetPageCount: 152,
+            readingHistory: { '2026-12-30': 152, '2026-12-31': 21 },
+        });
+        expect(planBook(book, '2027-01-01')).toMatchObject({ pages: 47, endPage: 220, done: false });
+        expect(planBook({ ...book, readingHistory: { ...book.readingHistory, '2027-01-01': 47 } }, '2027-01-01')!.done).toBe(true);
+    });
+
     it('북러닝과 같은 하루 몫과 시간을 낸다', () => {
         expect(plan()).toMatchObject({ pages: 44, endPage: 96, minutes: 70, done: false });
     });

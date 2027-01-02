@@ -1,7 +1,7 @@
 /**
  * 북러닝(readingtracker)의 책으로 '오늘 읽을 몫'을 계산해 투두 한 줄로 만든다.
  *
- * 하루 몫을 내는 셈은 북러닝의 src/utils/progressCalculator.js(calculatePace)와
+ * 하루 몫을 내는 셈은 북러닝의 src/utils/progressCalculator.js(calculatePace, carriedPages)와
  * src/utils/pageScale.js를 그대로 옮긴 것이다. 두 앱의 숫자가 갈리지 않게 한쪽을 고치면 같이 고친다.
  */
 import { formatDuration } from './todoUtils';
@@ -15,6 +15,10 @@ export interface ReadingBook {
     /** 날짜(yyyy-MM-dd) → 그날 읽은 쪽 (종이책 기준) */
     readingHistory?: Record<string, number>;
     targetDate?: string | null;
+    startDate?: string | null;
+    /** 목표일을 다시 잡은 날과 그때까지 읽은 쪽 */
+    targetResetDate?: string | null;
+    resetPageCount?: number | null;
     pageMode?: string;
     ebookTotalPages?: number;
     minutesPerPage?: number | null;
@@ -42,6 +46,28 @@ export const shortBookTitle = (title = ''): string => {
 
 const dayMs = (date: string): number => Date.parse(`${date}T00:00:00Z`);
 
+const DAY_MS = 86_400_000;
+
+/** 어제까지 못 읽어 오늘로 넘어온 쪽수. 하루치까지만 넘기고 그보다 많으면 남은 날에 나눈다 */
+const carriedPages = (book: ReadingBook, total: number, targetMs: number, todayMs: number): number => {
+    if (targetMs < todayMs) return 0;
+    const base = book.targetResetDate && book.resetPageCount != null ? book.targetResetDate : book.startDate;
+    const baseMs = base ? dayMs(String(base).slice(0, 10)) : NaN;
+    const history = Object.entries(book.readingHistory ?? {}).map(([date, pages]) => [dayMs(date), pages] as const);
+    const readBefore = (ms: number) => history.reduce((sum, [date, pages]) => (date < ms ? sum + pages : sum), book.initialPage ?? 0);
+
+    let goal = 0; // 전날 닿기로 한 쪽
+    let carried = 0;
+    for (let ms = Number.isNaN(baseMs) ? todayMs - DAY_MS : baseMs; ms <= todayMs; ms += DAY_MS) {
+        const start = readBefore(ms);
+        const days = Math.max(1, Math.round((targetMs - ms) / DAY_MS));
+        const left = Math.max(0, total - start);
+        carried = Math.min(Math.max(0, goal - start), Math.ceil(left / days));
+        goal = start + carried + Math.ceil((left - carried) / days);
+    }
+    return carried;
+};
+
 /** @param day 논리적 오늘 (yyyy-MM-dd, 5시 경계) */
 export const planBook = (book: ReadingBook, day: string): BookPlan | null => {
     const total = book.totalPages ?? 0;
@@ -61,7 +87,8 @@ export const planBook = (book: ReadingBook, day: string): BookPlan | null => {
     // 목표일이 지났으면 '남은 전부'가 오늘 몫이 되어 쓸모가 없다
     if (Number.isNaN(daysLeft) || before >= total || (daysLeft < 0 && !finished)) return null;
 
-    const goal = Math.min(total, before + Math.ceil((total - before) / Math.max(1, daysLeft)));
+    const carried = carriedPages(book, total, dayMs(book.targetDate), dayMs(day));
+    const goal = Math.min(total, before + carried + Math.ceil((total - before - carried) / Math.max(1, daysLeft)));
     const ebook = book.pageMode === 'ebook' && (book.ebookTotalPages ?? 0) > 0 ? book.ebookTotalPages! / total : 1;
     const show = (n: number) => (n <= 0 ? 0 : Math.max(1, Math.round(n * ebook)));
     const minutes = book.minutesPerPage && book.minutesPerPage > 0
